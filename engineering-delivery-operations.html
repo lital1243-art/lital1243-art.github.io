@@ -1,0 +1,2180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Engineering Delivery &amp; Operations</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .jira-link {
+      color: #0052CC;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .jira-link:hover {
+      text-decoration: underline;
+    }
+    .team-tile {
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .team-tile:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.18);
+    }
+    #floating-tooltip {
+      transition: opacity 0.12s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between py-3.5 gap-3">
+
+        <!-- Brand & Dynamic Title -->
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-[#0052CC] flex items-center justify-center text-white font-bold text-base shadow-xs shrink-0">
+            ED
+          </div>
+          <div>
+            <h1 id="page-title" class="text-base sm:text-lg font-bold tracking-tight text-slate-900">
+              CPO — Roadmap
+            </h1>
+          </div>
+        </div>
+
+        <!-- Stakeholder Switcher + Mode Toggle -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/70" role="tablist" aria-label="Stakeholder View">
+            <button
+              type="button"
+              id="tab-cpo"
+              onclick="switchStakeholder('cpo')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer bg-white text-slate-900 shadow-2xs"
+            >
+              CPO
+            </button>
+            <button
+              type="button"
+              id="tab-vp_rnd"
+              onclick="switchStakeholder('vp_rnd')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900"
+            >
+              VP R&amp;D
+            </button>
+            <button
+              type="button"
+              id="tab-team_leader"
+              onclick="switchStakeholder('team_leader')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900"
+            >
+              Team Leader
+            </button>
+          </div>
+
+          <div id="mode-divider" class="h-5 w-px bg-slate-200 hidden sm:block"></div>
+
+          <div id="mode-switch" class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/70" role="tablist" aria-label="View Mode">
+            <button
+              type="button"
+              id="mode-operational"
+              onclick="switchMode('operational')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer bg-white text-slate-900 shadow-2xs flex items-center gap-1.5"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              Operational
+            </button>
+            <button
+              type="button"
+              id="mode-summary"
+              onclick="switchMode('summary')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900 flex items-center gap-1.5"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-[#0052CC]"></span>
+              Summary
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Single-Row Filter Bar -->
+      <div id="context-bar" class="py-3 border-t border-slate-100"></div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main id="dashboard-root" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6"></main>
+
+  <!-- Floating Tooltip -->
+  <div
+    id="floating-tooltip"
+    class="fixed z-50 pointer-events-none opacity-0 bg-slate-900 text-white rounded-xl px-3.5 py-2.5 text-xs shadow-xl border border-slate-700/80 max-w-xs leading-relaxed"
+  ></div>
+
+  <script>
+    // =========================================================================
+    // 1. CONSTANTS & FILTER OPTIONS
+    // =========================================================================
+    const ALL_MONTHS = ['Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026'];
+    const ALL_ISSUE_TYPES = ['Bug', 'Story', 'Task'];
+    const ALL_TEAM_STATUSES = ['Critical', 'Watchlist', 'Healthy'];
+    const ALL_ISSUE_PRIORITIES = ['Critical', 'High', 'Medium'];
+    const ALL_PLAN = ['In plan', 'Not in plan'];
+
+    // The sample data is a snapshot taken on this date.
+    const TODAY_ISO = '2026-11-26';
+    const ROADMAP_MONTHS = ['Sep 2026', 'Oct', 'Nov', 'Dec', 'Jan 2027', 'Feb'];
+
+    const WORKFLOW_SPECS = {
+      Bug: { label: 'Bug', badgeBg: 'bg-rose-50 text-rose-700 border-rose-200/80', dotColor: '#E11D48', barColor: '#F43F5E' },
+      Story: { label: 'Story', badgeBg: 'bg-blue-50 text-[#0052CC] border-blue-200/80', dotColor: '#0052CC', barColor: '#0052CC' },
+      Task: { label: 'Task', badgeBg: 'bg-slate-100 text-slate-700 border-slate-200/80', dotColor: '#64748B', barColor: '#64748B' },
+    };
+
+    const AVATAR_COLORS = ['#0052CC', '#7C3AED', '#0D9488', '#DB2777', '#EA580C', '#4F46E5', '#0891B2'];
+
+    function parseDate(iso) {
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    function fmtDate(iso) {
+      return parseDate(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    function fmtShortDate(iso) {
+      return parseDate(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+    // Position on the roadmap: 0 = Sep 1 2026, 6 = Mar 1 2027.
+    function monthPos(iso) {
+      const d = parseDate(iso);
+      const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      return (d.getFullYear() - 2026) * 12 + d.getMonth() - 8 + (d.getDate() - 1) / daysInMonth;
+    }
+    function daysFromToday(iso) {
+      return Math.round((parseDate(iso) - parseDate(TODAY_ISO)) / 86400000);
+    }
+    function hashStr(s) {
+      let h = 0;
+      for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      return h;
+    }
+
+    // =========================================================================
+    // 2. HIERARCHY: INITIATIVE → EPIC → BUG / STORY / TASK
+    // =========================================================================
+    const INITIATIVES = [
+      { name: 'Enterprise API v2', group: 'Platform & API', inPlan: true },
+      { name: 'Real-time Data Platform', group: 'Data & AI Core', inPlan: true },
+      { name: 'AI Insights for Marketers', group: 'Search & Marketing', inPlan: true },
+      { name: 'Market Benchmarks 2.0', group: 'Digital Intelligence', inPlan: true },
+      { name: 'Shopper Intelligence 2.0', group: 'Shopper Intelligence', inPlan: true },
+      { name: 'Data Privacy Update', group: 'Platform & API', inPlan: false },
+      { name: 'Identity & Access 2026', group: 'Platform & API', inPlan: true },
+    ];
+    const ALL_INITIATIVES = INITIATIVES.map((i) => i.name);
+    const BACKLOG_REQUESTS = ['Self-serve API Keys', 'Benchmark Exports', 'Retail Price Alerts'];
+
+    // status: Delayed (>10d past target) · Behind Schedule (1–10d) · On Track · Done
+    const EPICS = [
+      // Platform & API
+      { key: 'EPIC-374', title: 'Rate-Limiter & Quota Isolation', initiative: 'Enterprise API v2', group: 'Platform & API', teamId: 't-plat-1', inPlan: true, start: '2026-09-01', target: '2026-11-13', status: 'Delayed', delayedDays: 12, total: 22, done: 14, priority: 'Critical' },
+      { key: 'EPIC-381', title: 'SSO for Enterprise Accounts', initiative: 'Enterprise API v2', group: 'Platform & API', teamId: 't-plat-2', inPlan: true, start: '2026-09-15', target: '2026-11-22', status: 'Behind Schedule', delayedDays: 4, total: 16, done: 9, priority: 'High' },
+      { key: 'EPIC-391', title: 'API Usage Analytics', initiative: 'Enterprise API v2', group: 'Platform & API', teamId: 't-plat-3', inPlan: true, start: '2026-10-01', target: '2026-12-18', status: 'On Track', delayedDays: 0, total: 20, done: 11, priority: 'High' },
+      { key: 'EPIC-455', title: 'Quota Alert Fix', initiative: 'Enterprise API v2', group: 'Platform & API', teamId: 't-plat-10', inPlan: false, start: '2026-11-06', target: '2026-12-03', status: 'On Track', delayedDays: 0, total: 6, done: 3, priority: 'High' },
+      { key: 'EPIC-462', title: 'Data Privacy Controls', initiative: 'Data Privacy Update', group: 'Platform & API', teamId: 't-plat-5', inPlan: false, start: '2026-10-20', target: '2026-12-20', status: 'On Track', delayedDays: 0, total: 12, done: 5, priority: 'Medium' },
+      { key: 'EPIC-302', title: 'MFA for Admin Users', initiative: 'Identity & Access 2026', group: 'Platform & API', teamId: 't-plat-2', inPlan: true, start: '2026-06-01', target: '2026-08-20', status: 'Done', delayedDays: 0, total: 26, done: 26, priority: 'High' },
+      { key: 'EPIC-318', title: 'Session Timeout Policy', initiative: 'Identity & Access 2026', group: 'Platform & API', teamId: 't-plat-2', inPlan: true, start: '2026-06-15', target: '2026-08-28', status: 'Done', delayedDays: 0, total: 20, done: 20, priority: 'Medium' },
+      // Data & AI Core
+      { key: 'EPIC-412', title: 'Clickstream Data Pipeline Optimization', initiative: 'Real-time Data Platform', group: 'Data & AI Core', teamId: 't-ai-1', inPlan: true, start: '2026-09-01', target: '2026-11-11', status: 'Delayed', delayedDays: 14, total: 30, done: 19, priority: 'Critical' },
+      { key: 'EPIC-418', title: 'Real-Time Ingestion Scale-Up', initiative: 'Real-time Data Platform', group: 'Data & AI Core', teamId: 't-ai-5', inPlan: true, start: '2026-10-15', target: '2027-02-10', status: 'On Track', delayedDays: 0, total: 18, done: 6, priority: 'High' },
+      // Digital Intelligence
+      { key: 'EPIC-428', title: 'Benchmark Data Refresh', initiative: 'Market Benchmarks 2.0', group: 'Digital Intelligence', teamId: 't-dig-8', inPlan: true, start: '2026-09-01', target: '2026-11-21', status: 'Behind Schedule', delayedDays: 5, total: 18, done: 12, priority: 'High' },
+      { key: 'EPIC-402', title: 'Audience Affinity Matrix Speed-Up', initiative: 'Market Benchmarks 2.0', group: 'Digital Intelligence', teamId: 't-dig-3', inPlan: true, start: '2026-09-10', target: '2026-10-29', status: 'Done', delayedDays: 0, total: 14, done: 14, priority: 'Medium' },
+      { key: 'EPIC-445', title: 'Mobile Web Traffic Calibration v5', initiative: 'Market Benchmarks 2.0', group: 'Digital Intelligence', teamId: 't-dig-1', inPlan: true, start: '2026-10-01', target: '2026-12-15', status: 'On Track', delayedDays: 0, total: 20, done: 12, priority: 'High' },
+      // Search & Marketing
+      { key: 'EPIC-433', title: 'AI Keyword Insights', initiative: 'AI Insights for Marketers', group: 'Search & Marketing', teamId: 't-srch-1', inPlan: true, start: '2026-10-01', target: '2027-01-20', status: 'On Track', delayedDays: 0, total: 24, done: 9, priority: 'Critical' },
+      { key: 'EPIC-436', title: 'Backlink Crawl Speed-Up', initiative: 'AI Insights for Marketers', group: 'Search & Marketing', teamId: 't-srch-3', inPlan: true, start: '2026-11-01', target: '2027-02-25', status: 'On Track', delayedDays: 0, total: 16, done: 3, priority: 'Medium' },
+      // Shopper Intelligence
+      { key: 'EPIC-440', title: 'Retail Shelf Tracking', initiative: 'Shopper Intelligence 2.0', group: 'Shopper Intelligence', teamId: 't-shop-1', inPlan: true, start: '2026-11-01', target: '2027-02-28', status: 'On Track', delayedDays: 0, total: 22, done: 5, priority: 'High' },
+      { key: 'EPIC-448', title: 'Brand Loyalty View', initiative: 'Shopper Intelligence 2.0', group: 'Shopper Intelligence', teamId: 't-shop-2', inPlan: false, start: '2026-11-15', target: '2027-01-15', status: 'On Track', delayedDays: 0, total: 10, done: 2, priority: 'Medium' },
+    ];
+
+    function isLate(e) {
+      return e.status === 'Delayed' || e.status === 'Behind Schedule';
+    }
+    function isOpen(e) {
+      return e.status !== 'Done';
+    }
+    function epicByKey(key) {
+      return EPICS.find((e) => e.key === key);
+    }
+    function initiativeOrder(name) {
+      const i = ALL_INITIATIVES.indexOf(name);
+      return i < 0 ? 99 : i;
+    }
+    function groupByInitiative(epics) {
+      const map = new Map();
+      epics
+        .slice()
+        .sort((a, b) => initiativeOrder(a.initiative) - initiativeOrder(b.initiative))
+        .forEach((e) => {
+          if (!map.has(e.initiative)) map.set(e.initiative, []);
+          map.get(e.initiative).push(e);
+        });
+      return [...map.entries()];
+    }
+
+    // =========================================================================
+    // 3. DETERMINISTIC 50-TEAM ENTERPRISE DATASET (5 GROUPS x 10 TEAMS)
+    // =========================================================================
+    const DATABASE = (() => {
+      const groupConfigs = [
+        { name: 'Platform & API', vp: 'Omer Shalev', plannedEpics: 18, epicPredictability: 83 },
+        { name: 'Digital Intelligence', vp: 'Maya Ben-Ami', plannedEpics: 20, epicPredictability: 90 },
+        { name: 'Search & Marketing', vp: 'Daniel Raz', plannedEpics: 16, epicPredictability: 81 },
+        { name: 'Shopper Intelligence', vp: 'Tamar Gal', plannedEpics: 15, epicPredictability: 93 },
+        { name: 'Data & AI Core', vp: 'Itai Mor', plannedEpics: 19, epicPredictability: 79 },
+      ];
+
+      const rawTeams = [
+        // 1. Platform & API (10 Teams)
+        { id: 't-plat-1', code: 'AGC', name: 'API Gateway Core', group: 'Platform & API', lead: 'Noa Levi', critBugs: 6, stalledInProgress: 3, pred: 74, cycle: 5.8, closed: { Story: 44, Task: 32, Bug: 38 } },
+        { id: 't-plat-2', code: 'AUT', name: 'Auth & SSO Service', group: 'Platform & API', lead: 'Ido Katz', critBugs: 3, stalledInProgress: 2, pred: 81, cycle: 4.9, closed: { Story: 48, Task: 36, Bug: 30 } },
+        { id: 't-plat-3', code: 'BIL', name: 'Billing & Subscriptions', group: 'Platform & API', lead: 'Gal Chen', critBugs: 2, stalledInProgress: 1, pred: 83, cycle: 4.7, closed: { Story: 52, Task: 38, Bug: 28 } },
+        { id: 't-plat-4', code: 'NOT', name: 'Notifications Hub', group: 'Platform & API', lead: 'Shira Bar', critBugs: 0, stalledInProgress: 0, pred: 92, cycle: 3.6, closed: { Story: 62, Task: 44, Bug: 17 } },
+        { id: 't-plat-5', code: 'IAM', name: 'Permissions & RBAC', group: 'Platform & API', lead: 'Ron Dahan', critBugs: 1, stalledInProgress: 0, pred: 88, cycle: 4.1, closed: { Story: 58, Task: 41, Bug: 23 } },
+        { id: 't-plat-6', code: 'WHK', name: 'Webhooks & Events', group: 'Platform & API', lead: 'Adi Azulay', critBugs: 0, stalledInProgress: 0, pred: 90, cycle: 3.9, closed: { Story: 60, Task: 42, Bug: 21 } },
+        { id: 't-plat-7', code: 'SDK', name: 'Developer SDKs', group: 'Platform & API', lead: 'Yoni Stern', critBugs: 0, stalledInProgress: 0, pred: 89, cycle: 4.0, closed: { Story: 59, Task: 40, Bug: 22 } },
+        { id: 't-plat-8', code: 'AUD', name: 'Audit & Compliance', group: 'Platform & API', lead: 'Michal Peled', critBugs: 1, stalledInProgress: 0, pred: 87, cycle: 4.3, closed: { Story: 56, Task: 39, Bug: 24 } },
+        { id: 't-plat-9', code: 'POR', name: 'Admin Console UI', group: 'Platform & API', lead: 'Alon Ziv', critBugs: 0, stalledInProgress: 0, pred: 91, cycle: 3.8, closed: { Story: 63, Task: 45, Bug: 20 } },
+        { id: 't-plat-10', code: 'RLM', name: 'Rate-Limit & Quotas', group: 'Platform & API', lead: 'Lior Ben-David', critBugs: 0, stalledInProgress: 0, pred: 88, cycle: 4.2, closed: { Story: 57, Task: 40, Bug: 23 } },
+
+        // 2. Digital Intelligence (10 Teams)
+        { id: 't-dig-1', code: 'TRF', name: 'Traffic Estimation', group: 'Digital Intelligence', lead: 'Eran Tal', critBugs: 3, stalledInProgress: 2, pred: 82, cycle: 4.8, closed: { Story: 54, Task: 36, Bug: 29 } },
+        { id: 't-dig-2', code: 'APP', name: 'App Intelligence', group: 'Digital Intelligence', lead: 'Dana Harpaz', critBugs: 2, stalledInProgress: 1, pred: 84, cycle: 4.5, closed: { Story: 56, Task: 38, Bug: 26 } },
+        { id: 't-dig-3', code: 'AUD', name: 'Audience Overlap', group: 'Digital Intelligence', lead: 'Keren Mor', critBugs: 0, stalledInProgress: 0, pred: 93, cycle: 3.5, closed: { Story: 66, Task: 46, Bug: 17 } },
+        { id: 't-dig-4', code: 'CNV', name: 'Conversion Funnels', group: 'Digital Intelligence', lead: 'Amit Gilad', critBugs: 1, stalledInProgress: 0, pred: 89, cycle: 4.0, closed: { Story: 60, Task: 41, Bug: 21 } },
+        { id: 't-dig-5', code: 'SEG', name: 'Segment Builder', group: 'Digital Intelligence', lead: 'Nadav Shaked', critBugs: 0, stalledInProgress: 0, pred: 92, cycle: 3.7, closed: { Story: 64, Task: 44, Bug: 19 } },
+        { id: 't-dig-6', code: 'GEO', name: 'Geo & Regional Insights', group: 'Digital Intelligence', lead: 'Roni Sela', critBugs: 0, stalledInProgress: 0, pred: 90, cycle: 3.9, closed: { Story: 61, Task: 42, Bug: 20 } },
+        { id: 't-dig-7', code: 'CMP', name: 'Competitive Tracker', group: 'Digital Intelligence', lead: 'Yael Grossman', critBugs: 1, stalledInProgress: 0, pred: 88, cycle: 4.2, closed: { Story: 58, Task: 40, Bug: 23 } },
+        { id: 't-dig-8', code: 'BNCH', name: 'Industry Benchmarks', group: 'Digital Intelligence', lead: 'Guy Ronen', critBugs: 0, stalledInProgress: 0, pred: 91, cycle: 3.8, closed: { Story: 63, Task: 43, Bug: 19 } },
+        { id: 't-dig-9', code: 'CHRN', name: 'Retention & Churn', group: 'Digital Intelligence', lead: 'Tali Friedman', critBugs: 0, stalledInProgress: 0, pred: 92, cycle: 3.6, closed: { Story: 65, Task: 45, Bug: 18 } },
+        { id: 't-dig-10', code: 'EXP', name: 'Executive Dashboards', group: 'Digital Intelligence', lead: 'Oren Barak', critBugs: 0, stalledInProgress: 0, pred: 90, cycle: 3.9, closed: { Story: 62, Task: 42, Bug: 20 } },
+
+        // 3. Search & Marketing (10 Teams)
+        { id: 't-srch-1', code: 'KWD', name: 'Keyword Generator', group: 'Search & Marketing', lead: 'Roi Kaplan', critBugs: 5, stalledInProgress: 3, pred: 75, cycle: 5.7, closed: { Story: 45, Task: 33, Bug: 36 } },
+        { id: 't-srch-2', code: 'SERP', name: 'SERP Rank Tracker', group: 'Search & Marketing', lead: 'Hila Navon', critBugs: 2, stalledInProgress: 1, pred: 82, cycle: 4.8, closed: { Story: 50, Task: 36, Bug: 29 } },
+        { id: 't-srch-3', code: 'BLNK', name: 'Backlink Indexer', group: 'Search & Marketing', lead: 'Dan Weiss', critBugs: 1, stalledInProgress: 0, pred: 86, cycle: 4.4, closed: { Story: 54, Task: 38, Bug: 25 } },
+        { id: 't-srch-4', code: 'PPC', name: 'Paid Search Intelligence', group: 'Search & Marketing', lead: 'Moran Zohar', critBugs: 0, stalledInProgress: 0, pred: 90, cycle: 4.0, closed: { Story: 60, Task: 41, Bug: 21 } },
+        { id: 't-srch-5', code: 'ADCR', name: 'Ad Creative Library', group: 'Search & Marketing', lead: 'Gilad Peretz', critBugs: 0, stalledInProgress: 0, pred: 89, cycle: 4.1, closed: { Story: 59, Task: 40, Bug: 22 } },
+        { id: 't-srch-6', code: 'AFF', name: 'Affiliate Discovery', group: 'Search & Marketing', lead: 'Nitzan Golan', critBugs: 1, stalledInProgress: 0, pred: 87, cycle: 4.3, closed: { Story: 56, Task: 39, Bug: 24 } },
+        { id: 't-srch-7', code: 'SEO', name: 'Site Audit Crawler', group: 'Search & Marketing', lead: 'Ziv Tamir', critBugs: 0, stalledInProgress: 0, pred: 91, cycle: 3.9, closed: { Story: 62, Task: 43, Bug: 20 } },
+        { id: 't-srch-8', code: 'CNT', name: 'Content Gap Analyzer', group: 'Search & Marketing', lead: 'Orly Mizrahi', critBugs: 0, stalledInProgress: 0, pred: 88, cycle: 4.2, closed: { Story: 58, Task: 40, Bug: 23 } },
+        { id: 't-srch-9', code: 'LOC', name: 'Local Search Insights', group: 'Search & Marketing', lead: 'Barak Shani', critBugs: 0, stalledInProgress: 0, pred: 90, cycle: 4.0, closed: { Story: 60, Task: 41, Bug: 21 } },
+        { id: 't-srch-10', code: 'TRND', name: 'Search Trends Engine', group: 'Search & Marketing', lead: 'Maya Harel', critBugs: 1, stalledInProgress: 0, pred: 86, cycle: 4.4, closed: { Story: 55, Task: 38, Bug: 25 } },
+
+        // 4. Shopper Intelligence (10 Teams)
+        { id: 't-shop-1', code: 'AMZ', name: 'Amazon Marketplace', group: 'Shopper Intelligence', lead: 'Elad Sharon', critBugs: 1, stalledInProgress: 0, pred: 92, cycle: 3.8, closed: { Story: 64, Task: 45, Bug: 18 } },
+        { id: 't-shop-2', code: 'BRND', name: 'Brand Analytics', group: 'Shopper Intelligence', lead: 'Inbal Koren', critBugs: 0, stalledInProgress: 0, pred: 94, cycle: 3.5, closed: { Story: 67, Task: 47, Bug: 16 } },
+        { id: 't-shop-3', code: 'CART', name: 'Checkout & Cart Funnel', group: 'Shopper Intelligence', lead: 'Tomer Naveh', critBugs: 1, stalledInProgress: 0, pred: 91, cycle: 3.9, closed: { Story: 62, Task: 43, Bug: 19 } },
+        { id: 't-shop-4', code: 'SKU', name: 'SKU Demand Forecasting', group: 'Shopper Intelligence', lead: 'Sivan Avraham', critBugs: 0, stalledInProgress: 0, pred: 93, cycle: 3.6, closed: { Story: 65, Task: 46, Bug: 17 } },
+        { id: 't-shop-5', code: 'RET', name: 'Retailer Benchmarks', group: 'Shopper Intelligence', lead: 'Yaron Segal', critBugs: 0, stalledInProgress: 0, pred: 95, cycle: 3.4, closed: { Story: 68, Task: 48, Bug: 15 } },
+        { id: 't-shop-6', code: 'REV', name: 'Consumer Sentiment', group: 'Shopper Intelligence', lead: 'Adi Berkowitz', critBugs: 0, stalledInProgress: 0, pred: 92, cycle: 3.7, closed: { Story: 64, Task: 44, Bug: 18 } },
+        { id: 't-shop-7', code: 'PRC', name: 'Dynamic Pricing Tracker', group: 'Shopper Intelligence', lead: 'Oded Klein', critBugs: 0, stalledInProgress: 0, pred: 93, cycle: 3.6, closed: { Story: 66, Task: 45, Bug: 16 } },
+        { id: 't-shop-8', code: 'ONST', name: 'On-Site Search Analytics', group: 'Shopper Intelligence', lead: 'Chen Almog', critBugs: 0, stalledInProgress: 0, pred: 94, cycle: 3.5, closed: { Story: 67, Task: 46, Bug: 15 } },
+        { id: 't-shop-9', code: 'BSKT', name: 'Basket Affinity Engine', group: 'Shopper Intelligence', lead: 'Doron Lavi', critBugs: 0, stalledInProgress: 0, pred: 92, cycle: 3.8, closed: { Story: 63, Task: 44, Bug: 18 } },
+        { id: 't-shop-10', code: 'MRKT', name: 'Category Share Rollup', group: 'Shopper Intelligence', lead: 'Liat Manor', critBugs: 0, stalledInProgress: 0, pred: 94, cycle: 3.6, closed: { Story: 66, Task: 46, Bug: 16 } },
+
+        // 5. Data & AI Core (10 Teams)
+        { id: 't-ai-1', code: 'CLK', name: 'Clickstream Pipeline', group: 'Data & AI Core', lead: 'Boaz Amir', critBugs: 6, stalledInProgress: 3, pred: 73, cycle: 5.9, closed: { Story: 43, Task: 31, Bug: 39 } },
+        { id: 't-ai-2', code: 'LLM', name: 'LLM Insights Engine', group: 'Data & AI Core', lead: 'Omri Kedar', critBugs: 3, stalledInProgress: 2, pred: 80, cycle: 5.0, closed: { Story: 49, Task: 35, Bug: 31 } },
+        { id: 't-ai-3', code: 'MLF', name: 'ML Feature Store', group: 'Data & AI Core', lead: 'Talya Ben-Zvi', critBugs: 2, stalledInProgress: 1, pred: 82, cycle: 4.8, closed: { Story: 52, Task: 37, Bug: 28 } },
+        { id: 't-ai-4', code: 'DWH', name: 'Snowflake Warehouse', group: 'Data & AI Core', lead: 'Asaf Goren', critBugs: 1, stalledInProgress: 0, pred: 85, cycle: 4.5, closed: { Story: 55, Task: 39, Bug: 25 } },
+        { id: 't-ai-5', code: 'ING', name: 'Real-Time Ingestion', group: 'Data & AI Core', lead: 'Ravit Carmel', critBugs: 0, stalledInProgress: 0, pred: 88, cycle: 4.2, closed: { Story: 58, Task: 41, Bug: 22 } },
+        { id: 't-ai-6', code: 'EMB', name: 'Vector Search & RAG', group: 'Data & AI Core', lead: 'Gideon Paz', critBugs: 1, stalledInProgress: 0, pred: 86, cycle: 4.4, closed: { Story: 56, Task: 40, Bug: 24 } },
+        { id: 't-ai-7', code: 'QUAL', name: 'Data Quality Monitors', group: 'Data & AI Core', lead: 'Meital Oz', critBugs: 0, stalledInProgress: 0, pred: 89, cycle: 4.1, closed: { Story: 60, Task: 42, Bug: 21 } },
+        { id: 't-ai-8', code: 'PRV', name: 'Privacy & Anonymization', group: 'Data & AI Core', lead: 'Eyal Shapira', critBugs: 0, stalledInProgress: 0, pred: 90, cycle: 4.0, closed: { Story: 61, Task: 43, Bug: 20 } },
+        { id: 't-ai-9', code: 'SCH', name: 'Airflow Orchestration', group: 'Data & AI Core', lead: 'Noga Stern', critBugs: 1, stalledInProgress: 0, pred: 85, cycle: 4.6, closed: { Story: 55, Task: 39, Bug: 25 } },
+        { id: 't-ai-10', code: 'COST', name: 'FinOps & Compute Opt', group: 'Data & AI Core', lead: 'Yuval Tzur', critBugs: 0, stalledInProgress: 0, pred: 88, cycle: 4.2, closed: { Story: 59, Task: 41, Bug: 22 } },
+      ];
+
+      const engineers = [
+        'Amit Cohen', 'Lior Mizrahi', 'Noam Peretz', 'Tamar Levy', 'Omer Friedman',
+        'Shani Biton', 'Daniel Katz', 'Yael Avraham', 'Roy Dahan', 'Keren Agmon',
+      ];
+
+      const sampleTitles = {
+        Bug: [
+          'API latency spike under high traffic load',
+          'Schema validation error on daily data load',
+          'Login token refresh error on mobile clients',
+          'Incorrect weekly summary calculation',
+        ],
+        Story: [
+          'Add bulk CSV export endpoint for customers',
+          'Implement automated threshold alert notifications',
+          'Add multi-region service health checks',
+          'Support custom date-range comparisons',
+        ],
+        Task: [
+          'Upgrade monitoring collector to latest version',
+          'Rotate internal service security certificates',
+          'Archive historical data files to cold storage',
+          'Tune database connection pool timeouts',
+        ],
+      };
+
+      const jiraStatuses = ['In Progress', 'Code Review', 'QA Verify', 'To Do'];
+      const openEpics = EPICS.filter(isOpen);
+
+      // Each team's open work links to the Epics it owns first, then to other open Epics in its group.
+      function linkableEpics(raw) {
+        const own = openEpics.filter((e) => e.teamId === raw.id);
+        const rest = openEpics.filter((e) => e.group === raw.group && e.teamId !== raw.id);
+        const list = [...own, ...rest];
+        return list.length ? list : [null];
+      }
+
+      const teams = rawTeams.map((raw, idx) => {
+        const prefix = raw.group.slice(0, 4).toUpperCase().replace(/[^A-Z]/g, 'X');
+        const links = linkableEpics(raw);
+        const openTickets = [];
+
+        for (let b = 0; b < raw.critBugs; b++) {
+          const isUnassigned = (idx + b) % 5 === 0;
+          const aging = b === 0 ? 5 : b === 1 ? 4 : Math.max(1, 3 - (b % 3));
+          const ep = links[[0, 0, 1, 2][b % 4] % links.length];
+          openTickets.push({
+            key: `${prefix}-${810 + idx * 7 + b}`,
+            title: sampleTitles.Bug[(idx + b) % sampleTitles.Bug.length],
+            type: 'Bug',
+            priority: 'Critical',
+            epicKey: ep ? ep.key : null,
+            jiraStatus: b === 0 ? 'In Progress' : jiraStatuses[(idx + b) % 3],
+            assignee: isUnassigned ? 'Unassigned' : engineers[(idx * 3 + b) % engineers.length],
+            unassigned: isUnassigned,
+            agingDays: aging,
+          });
+        }
+
+        const highCount = raw.stalledInProgress > 0 ? raw.stalledInProgress : idx % 2 === 0 ? 1 : 0;
+        for (let s = 0; s < highCount; s++) {
+          const tType = s % 2 === 0 ? 'Story' : 'Bug';
+          const ep = links[[0, 2][s % 2] % links.length];
+          openTickets.push({
+            key: `${prefix}-${920 + idx * 5 + s}`,
+            title: sampleTitles[tType][(idx + s) % sampleTitles[tType].length],
+            type: tType,
+            priority: 'High',
+            epicKey: ep ? ep.key : null,
+            jiraStatus: s === 0 ? 'In Progress' : 'Code Review',
+            assignee: engineers[(idx + s + 2) % engineers.length],
+            unassigned: false,
+            agingDays: 2 + ((idx + s) % 4),
+          });
+        }
+
+        const medCount = idx % 2 === 0 ? 2 : 1;
+        for (let m = 0; m < medCount; m++) {
+          const tType = m % 2 === 0 ? 'Story' : 'Task';
+          const ep = m === 0 ? links[Math.min(3, links.length - 1)] : null;
+          openTickets.push({
+            key: `${prefix}-${960 + idx * 4 + m}`,
+            title: sampleTitles[tType][(idx + m + 1) % sampleTitles[tType].length],
+            type: tType,
+            priority: 'Medium',
+            epicKey: ep ? ep.key : null,
+            jiraStatus: m === 0 ? 'In Progress' : 'To Do',
+            assignee: engineers[(idx + m + 4) % engineers.length],
+            unassigned: false,
+            agingDays: 1 + ((idx + m) % 3),
+          });
+        }
+
+        // Team health is based on the team's own Epics: a Delayed Epic = Critical, a Behind Epic = Watchlist.
+        const ownedOpen = openEpics.filter((e) => e.teamId === raw.id);
+        const status = ownedOpen.some((e) => e.status === 'Delayed')
+          ? 'Critical'
+          : ownedOpen.some((e) => e.status === 'Behind Schedule')
+          ? 'Watchlist'
+          : 'Healthy';
+
+        return {
+          ...raw,
+          prefix,
+          status,
+          ownedOpenEpics: ownedOpen,
+          lateEpics: ownedOpen.filter(isLate),
+          openTickets,
+          totalClosed: raw.closed.Story + raw.closed.Task + raw.closed.Bug,
+        };
+      });
+
+      const monthlyEpicsTrend = [
+        { month: 'Jun 2026', planned: 14, completed: 11, pred: 79 },
+        { month: 'Jul 2026', planned: 15, completed: 13, pred: 87 },
+        { month: 'Aug 2026', planned: 14, completed: 12, pred: 86 },
+        { month: 'Sep 2026', planned: 16, completed: 14, pred: 88 },
+        { month: 'Oct 2026', planned: 15, completed: 13, pred: 87 },
+        { month: 'Nov 2026', planned: 14, completed: 12, pred: 86 },
+      ];
+
+      const monthlyTrend = [
+        { month: 'Jun 2026', Story: 440, Task: 310, Bug: 195, pred: 83 },
+        { month: 'Jul 2026', Story: 475, Task: 325, Bug: 185, pred: 85 },
+        { month: 'Aug 2026', Story: 460, Task: 320, Bug: 205, pred: 84 },
+        { month: 'Sep 2026', Story: 510, Task: 345, Bug: 175, pred: 88 },
+        { month: 'Oct 2026', Story: 530, Task: 355, Bug: 170, pred: 89 },
+        { month: 'Nov 2026', Story: 495, Task: 340, Bug: 190, pred: 86 },
+      ];
+
+      return { groups: groupConfigs, teams, monthlyEpicsTrend, monthlyTrend, sampleTitles };
+    })();
+
+    const ALL_GROUP_NAMES = DATABASE.groups.map((g) => g.name);
+
+    function teamById(id) {
+      return DATABASE.teams.find((t) => t.id === id) || DATABASE.teams[0];
+    }
+    function getTeamAssignees(teamId) {
+      const team = teamById(teamId);
+      const unique = Array.from(new Set(team.openTickets.map((tk) => tk.assignee)));
+      return unique.sort((a, b) => {
+        if (a === 'Unassigned') return -1;
+        if (b === 'Unassigned') return 1;
+        return a.localeCompare(b);
+      });
+    }
+    function getTeamMembers(team) {
+      return Array.from(new Set(team.openTickets.map((tk) => tk.assignee).filter((a) => a !== 'Unassigned'))).sort();
+    }
+    function getTeamEpicOptions(teamId) {
+      const team = teamById(teamId);
+      const keys = Array.from(new Set(team.openTickets.map((tk) => tk.epicKey || 'none')));
+      return keys.sort((a, b) => (a === 'none' ? 1 : b === 'none' ? -1 : a.localeCompare(b)));
+    }
+    // Epics this team works on: the ones it owns, then shared ones its open items link to.
+    function getTeamWorkEpics(team, includeDone) {
+      const owned = EPICS.filter((e) => e.teamId === team.id && (includeDone || isOpen(e)));
+      const linkedKeys = Array.from(new Set(team.openTickets.map((tk) => tk.epicKey).filter(Boolean)));
+      const shared = linkedKeys.map(epicByKey).filter((e) => e && e.teamId !== team.id);
+      return [...owned.map((e) => ({ epic: e, own: true })), ...shared.map((e) => ({ epic: e, own: false }))];
+    }
+    // The team's own share of an Epic (for shared Epics, only the items this team works on).
+    function teamPartOfEpic(team, epic) {
+      if (epic.teamId === team.id) return { done: epic.done, total: epic.total };
+      const open = team.openTickets.filter((tk) => tk.epicKey === epic.key).length;
+      const done = 1 + (hashStr(team.id + epic.key) % 3);
+      return { done, total: open + done };
+    }
+
+    // =========================================================================
+    // 4. APPLICATION STATE
+    // =========================================================================
+    function defaultExpandedEpics(teamId) {
+      const own = EPICS.find((e) => e.teamId === teamId && isOpen(e));
+      return own ? [own.key] : [];
+    }
+
+    const state = {
+      stakeholder: 'cpo',
+      mode: 'operational',
+      cpoGroups: [...ALL_GROUP_NAMES],
+      cpoInitiatives: [...ALL_INITIATIVES],
+      cpoPlan: [...ALL_PLAN],
+      cpoExpanded: ['Enterprise API v2'],
+      vpGroups: ['Platform & API'],
+      vpTeamIds: DATABASE.teams.filter((t) => t.group === 'Platform & API').map((t) => t.id),
+      vpStatuses: [...ALL_TEAM_STATUSES],
+      vpInitiatives: [...ALL_INITIATIVES],
+      vpCollapsed: [],
+      tlTeamId: 't-plat-2',
+      tlEpics: getTeamEpicOptions('t-plat-2'),
+      tlIssueTypes: [...ALL_ISSUE_TYPES],
+      tlIssuePriorities: [...ALL_ISSUE_PRIORITIES],
+      tlAssignees: getTeamAssignees('t-plat-2'),
+      tlClosedView: 'epic',
+      tlExpandedEpics: defaultExpandedEpics('t-plat-2'),
+      selectedMonths: [...ALL_MONTHS],
+      openDropdown: null,
+    };
+
+    // =========================================================================
+    // 5. FORMATTERS & MULTI-SELECT DROPDOWN CONTROLS
+    // =========================================================================
+    function groupTagHtml() {
+      return '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200/80 shrink-0">Group</span>';
+    }
+
+    function distributeByWeights(total, weights) {
+      if (total <= 0 || weights.length === 0) return weights.map(() => 0);
+      const weightSum = weights.reduce((s, w) => s + w, 0) || 1;
+      const raw = weights.map((w) => (total * w) / weightSum);
+      const floors = raw.map((v) => Math.floor(v));
+      const rem = total - floors.reduce((s, v) => s + v, 0);
+      const order = raw.map((v, i) => ({ i, frac: v - floors[i] })).sort((a, b) => b.frac - a.frac);
+      for (let k = 0; k < rem; k++) floors[order[k % order.length].i] += 1;
+      return floors;
+    }
+
+    function multiLabel(list, all, allLabel, unit) {
+      if (list.length === all.length) return allLabel;
+      if (list.length === 1) return list[0];
+      return `${list.length} ${unit} Selected`;
+    }
+
+    function formatMonthsLabel() {
+      return multiLabel(state.selectedMonths, ALL_MONTHS, 'All 6 Months (Jun–Nov 2026)', 'Months');
+    }
+    function formatVpTeamsLabel() {
+      const availableTeams = DATABASE.teams.filter((t) => state.vpGroups.includes(t.group));
+      if (state.vpTeamIds.length === availableTeams.length) return `All ${availableTeams.length} Teams in Selection`;
+      if (state.vpTeamIds.length === 1) return teamById(state.vpTeamIds[0]).name;
+      return `${state.vpTeamIds.length} Teams Selected`;
+    }
+    function formatIssueTypesLabel(stateKey) {
+      const list = state[stateKey];
+      if (list.length === ALL_ISSUE_TYPES.length) return 'All Types (Bug, Story, Task)';
+      if (list.length === 1) return `${list[0]} Only`;
+      return list.join(' & ');
+    }
+    function formatTeamLeaderLabel() {
+      const t = teamById(state.tlTeamId);
+      return `${t.name} (${t.group})`;
+    }
+
+    function multiSelectDropdownHtml({ id, label, summaryText, options, selectedValues, allValues, stateKey, tooltipText }) {
+      const isOpen = state.openDropdown === id;
+      const allSelected = selectedValues.length === allValues.length;
+      const allJson = JSON.stringify(allValues).replace(/"/g, '&quot;');
+      return `
+        <div class="relative" data-dropdown-container="${id}" onclick="event.stopPropagation()">
+          <div class="flex items-center gap-1 mb-1">
+            <span class="text-xs font-medium text-slate-600">${label}</span>
+            ${tooltipText ? infoTooltipHtml(tooltipText) : ''}
+          </div>
+          <button
+            type="button"
+            onclick="toggleDropdown('${id}', event)"
+            class="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 shadow-2xs transition-colors cursor-pointer"
+          >
+            <span class="truncate">${summaryText}</span>
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </button>
+          ${
+            isOpen
+              ? `
+            <div class="absolute left-0 mt-1.5 w-72 max-h-72 overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl z-40 p-1.5 space-y-0.5">
+              <button
+                type="button"
+                onclick="selectAllMulti('${stateKey}', ${allJson})"
+                class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between ${
+                  allSelected ? 'bg-blue-50/80 text-[#0052CC]' : 'text-slate-600 hover:bg-slate-50'
+                }"
+              >
+                <span>Select All</span>
+                ${allSelected ? '<span class="text-[11px]">✓</span>' : ''}
+              </button>
+              <div class="border-t border-slate-100 my-1"></div>
+              ${options
+                .map((opt) => {
+                  const checked = selectedValues.includes(opt.value);
+                  return `
+                    <label class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        ${checked ? 'checked' : ''}
+                        onchange="toggleMultiOption('${stateKey}', '${String(opt.value).replace(/'/g, "\\'")}', ${allJson})"
+                        class="w-3.5 h-3.5 rounded border-slate-300 text-[#0052CC] focus:ring-[#0052CC]"
+                      />
+                      <span class="truncate ${checked ? 'font-semibold text-slate-900' : 'text-slate-700'}">${opt.label}</span>
+                    </label>
+                  `;
+                })
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    function monthDropdownHtml() {
+      return multiSelectDropdownHtml({
+        id: 'dd-months',
+        label: 'Month / Year',
+        summaryText: formatMonthsLabel(),
+        options: ALL_MONTHS.map((m) => ({ value: m, label: m })),
+        selectedValues: state.selectedMonths,
+        allValues: ALL_MONTHS,
+        stateKey: 'selectedMonths',
+        tooltipText: 'Filter metrics by one or multiple reporting months.',
+      });
+    }
+
+    function groupDropdownHtml(stateKey, id, withTeamCount) {
+      return multiSelectDropdownHtml({
+        id,
+        label: 'R&D Group',
+        summaryText: multiLabel(state[stateKey], ALL_GROUP_NAMES, withTeamCount ? 'All 5 Groups (50 Teams)' : 'All 5 Groups', 'Groups'),
+        options: DATABASE.groups.map((g) => ({ value: g.name, label: `${g.name} (${g.vp})` })),
+        selectedValues: state[stateKey],
+        allValues: ALL_GROUP_NAMES,
+        stateKey,
+        tooltipText: 'Select one or multiple R&D Groups.',
+      });
+    }
+
+    function initiativeDropdownHtml(stateKey, id) {
+      return multiSelectDropdownHtml({
+        id,
+        label: 'Initiative',
+        summaryText: multiLabel(state[stateKey], ALL_INITIATIVES, 'All Initiatives', 'Initiatives'),
+        options: INITIATIVES.map((i) => ({ value: i.name, label: `${i.name}${i.inPlan ? '' : ' (not in plan)'}` })),
+        selectedValues: state[stateKey],
+        allValues: ALL_INITIATIVES,
+        stateKey,
+        tooltipText: 'Initiatives are the top level of the plan. Each Initiative holds Epics, and each Epic holds Bugs, Stories and Tasks.',
+      });
+    }
+
+    function planDropdownHtml() {
+      return multiSelectDropdownHtml({
+        id: 'dd-cpo-plan',
+        label: 'Plan Status',
+        summaryText: multiLabel(state.cpoPlan, ALL_PLAN, 'In plan & Not in plan', 'Statuses'),
+        options: [
+          { value: 'In plan', label: 'In plan (set when the plan was made)' },
+          { value: 'Not in plan', label: 'Not in plan (added later)' },
+        ],
+        selectedValues: state.cpoPlan,
+        allValues: ALL_PLAN,
+        stateKey: 'cpoPlan',
+        tooltipText: 'Show Epics that were part of the plan, Epics that were added after the plan was set, or both.',
+      });
+    }
+
+    function vpTeamDropdownHtml() {
+      const availableTeams = DATABASE.teams.filter((t) => state.vpGroups.includes(t.group));
+      return multiSelectDropdownHtml({
+        id: 'dd-vp-teams',
+        label: 'Team',
+        summaryText: formatVpTeamsLabel(),
+        options: availableTeams.map((t) => ({ value: t.id, label: `${t.name} (${t.group.split(' ')[0]})` })),
+        selectedValues: state.vpTeamIds,
+        allValues: availableTeams.map((t) => t.id),
+        stateKey: 'vpTeamIds',
+        tooltipText: 'Filter down to specific teams inside your selected R&D Group(s).',
+      });
+    }
+
+    function statusDropdownHtml(stateKey) {
+      return multiSelectDropdownHtml({
+        id: `dd-${stateKey}`,
+        label: 'Team Health',
+        summaryText: multiLabel(state[stateKey], ALL_TEAM_STATUSES, 'All Team Health', 'Statuses'),
+        options: [
+          { value: 'Critical', label: 'Critical (an Epic Delayed >10d)' },
+          { value: 'Watchlist', label: 'Watchlist (an Epic Behind 1–10d)' },
+          { value: 'Healthy', label: 'Healthy (all Epics on time)' },
+        ],
+        selectedValues: state[stateKey],
+        allValues: ALL_TEAM_STATUSES,
+        stateKey,
+        tooltipText: 'Team health is based on the team’s own Epics: Critical = an Epic Delayed more than 10 days, Watchlist = an Epic Behind 1–10 days, Healthy = all Epics on time.',
+      });
+    }
+
+    function issuePriorityDropdownHtml(stateKey) {
+      return multiSelectDropdownHtml({
+        id: `dd-${stateKey}`,
+        label: 'Issue Priority',
+        summaryText: multiLabel(state[stateKey], ALL_ISSUE_PRIORITIES, 'All Priorities', 'Priorities'),
+        options: ALL_ISSUE_PRIORITIES.map((p) => ({ value: p, label: `${p} Priority` })),
+        selectedValues: state[stateKey],
+        allValues: ALL_ISSUE_PRIORITIES,
+        stateKey,
+        tooltipText: 'Filter open Jira items by their Priority (Critical, High, Medium).',
+      });
+    }
+
+    function issueTypeDropdownHtml(stateKey) {
+      return multiSelectDropdownHtml({
+        id: `dd-${stateKey}`,
+        label: 'Issue Type',
+        summaryText: formatIssueTypesLabel(stateKey),
+        options: [
+          { value: 'Bug', label: 'Bug (Defect)' },
+          { value: 'Story', label: 'Story (Feature)' },
+          { value: 'Task', label: 'Task (Maintenance)' },
+        ],
+        selectedValues: state[stateKey],
+        allValues: ALL_ISSUE_TYPES,
+        stateKey,
+        tooltipText: 'Filter KPIs, charts, and tables by Jira Issue Type (Bug, Story, Task).',
+      });
+    }
+
+    function tlEpicDropdownHtml() {
+      const all = getTeamEpicOptions(state.tlTeamId);
+      return multiSelectDropdownHtml({
+        id: 'dd-tl-epics',
+        label: 'Epic',
+        summaryText:
+          state.tlEpics.length === all.length
+            ? 'All Epics'
+            : state.tlEpics.length === 1
+            ? state.tlEpics[0] === 'none'
+              ? 'No Epic'
+              : state.tlEpics[0]
+            : `${state.tlEpics.length} Epics Selected`,
+        options: all.map((k) => {
+          const e = epicByKey(k);
+          return { value: k, label: e ? `${e.key} · ${e.title}` : 'No Epic' };
+        }),
+        selectedValues: state.tlEpics,
+        allValues: all,
+        stateKey: 'tlEpics',
+        tooltipText: 'Show only the open items linked to specific Epics.',
+      });
+    }
+
+    function tlAssigneeDropdownHtml() {
+      const allAssignees = getTeamAssignees(state.tlTeamId);
+      return multiSelectDropdownHtml({
+        id: 'dd-tl-assignees',
+        label: 'Assignee',
+        summaryText: multiLabel(state.tlAssignees, allAssignees, 'All Assignees', 'Assignees'),
+        options: allAssignees.map((a) => ({ value: a, label: a })),
+        selectedValues: state.tlAssignees,
+        allValues: allAssignees,
+        stateKey: 'tlAssignees',
+        tooltipText: 'Filter open Jira items by assigned engineer (or Unassigned).',
+      });
+    }
+
+    function teamLeaderSingleDropdownHtml() {
+      const isOpen = state.openDropdown === 'dd-tl-team';
+      return `
+        <div class="relative" data-dropdown-container="dd-tl-team" onclick="event.stopPropagation()">
+          <div class="flex items-center gap-1 mb-1">
+            <span class="text-xs font-medium text-slate-600">Team</span>
+            ${infoTooltipHtml('Select a single team to inspect its open queue and delivery metrics.')}
+          </div>
+          <button
+            type="button"
+            onclick="toggleDropdown('dd-tl-team', event)"
+            class="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 shadow-2xs transition-colors cursor-pointer"
+          >
+            <span class="truncate">${formatTeamLeaderLabel()}</span>
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </button>
+          ${
+            isOpen
+              ? `
+            <div class="absolute left-0 mt-1.5 w-72 max-h-80 overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl z-40 p-1.5 space-y-1">
+              ${DATABASE.groups
+                .map((grp) => {
+                  const gTeams = DATABASE.teams.filter((t) => t.group === grp.name);
+                  return `
+                    <div>
+                      <div class="px-2.5 py-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700">${groupTagHtml()}<span>${grp.name}</span></div>
+                      ${gTeams
+                        .map((t) => {
+                          const active = t.id === state.tlTeamId;
+                          return `
+                            <button
+                              type="button"
+                              onclick="selectSingleTeam('${t.id}')"
+                              class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 ${
+                                active ? 'bg-blue-50 text-[#0052CC] font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                              }"
+                            >
+                              <span class="truncate">${t.name}</span>
+                            </button>
+                          `;
+                        })
+                        .join('')}
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    function toggleDropdown(id, event) {
+      if (event) event.stopPropagation();
+      state.openDropdown = state.openDropdown === id ? null : id;
+      render();
+    }
+
+    function syncVpTeamsToGroups() {
+      state.vpTeamIds = DATABASE.teams.filter((t) => state.vpGroups.includes(t.group)).map((t) => t.id);
+    }
+
+    function toggleMultiOption(stateKey, value, allValues) {
+      const current = state[stateKey];
+      if (current.includes(value)) {
+        if (current.length > 1) state[stateKey] = current.filter((v) => v !== value);
+      } else {
+        state[stateKey] = allValues.filter((v) => current.includes(v) || v === value);
+      }
+      if (stateKey === 'vpGroups') syncVpTeamsToGroups();
+      render();
+    }
+
+    function selectAllMulti(stateKey, allValues) {
+      state[stateKey] = [...allValues];
+      if (stateKey === 'vpGroups') syncVpTeamsToGroups();
+      render();
+    }
+
+    function resetTeamLeaderFilters(teamId) {
+      state.tlTeamId = teamId;
+      state.tlAssignees = getTeamAssignees(teamId);
+      state.tlEpics = getTeamEpicOptions(teamId);
+      state.tlExpandedEpics = defaultExpandedEpics(teamId);
+    }
+
+    function selectSingleTeam(teamId) {
+      resetTeamLeaderFilters(teamId);
+      state.openDropdown = null;
+      render();
+    }
+
+    function toggleInList(listKey, value) {
+      const list = state[listKey];
+      state[listKey] = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+      render();
+    }
+    function toggleCpoInitiative(idx) {
+      toggleInList('cpoExpanded', ALL_INITIATIVES[idx]);
+    }
+    function toggleVpInitiative(idx) {
+      toggleInList('vpCollapsed', ALL_INITIATIVES[idx]);
+    }
+    function toggleClosedEpic(key) {
+      if (state.tlClosedView === 'initiative') state.tlClosedView = 'epic';
+      toggleInList('tlExpandedEpics', key);
+    }
+    function setClosedView(view) {
+      state.tlClosedView = view;
+      render();
+    }
+
+    // =========================================================================
+    // 6. SHARED UI COMPONENTS (KPI CARDS, BADGES, TOOLTIPS, CHARTS)
+    // =========================================================================
+    function infoTooltipHtml(text) {
+      const escaped = String(text).replace(/"/g, '&quot;');
+      return `
+        <span
+          class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 text-[10px] font-bold cursor-help select-none shrink-0"
+          data-tooltip="${escaped}"
+          onmouseenter="showTooltip(event, this)"
+          onmouseleave="hideTooltip()"
+        >?</span>
+      `;
+    }
+
+    function showTooltip(event, el) {
+      const tip = document.getElementById('floating-tooltip');
+      if (!tip) return;
+      const text = el.getAttribute('data-tooltip') || '';
+      if (!text) return;
+      tip.textContent = text;
+      tip.classList.remove('opacity-0');
+      tip.classList.add('opacity-100');
+      const rect = el.getBoundingClientRect();
+      const top = Math.max(12, rect.top - tip.offsetHeight - 8);
+      const left = Math.min(window.innerWidth - tip.offsetWidth - 16, Math.max(12, rect.left - tip.offsetWidth / 2 + rect.width / 2));
+      tip.style.top = `${top}px`;
+      tip.style.left = `${left}px`;
+    }
+
+    function hideTooltip() {
+      const tip = document.getElementById('floating-tooltip');
+      if (!tip) return;
+      tip.classList.remove('opacity-100');
+      tip.classList.add('opacity-0');
+    }
+
+    function kpiCardHtml(title, value, badgeText, tone, tooltipText) {
+      const toneStyles = {
+        emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+        amber: 'bg-amber-50 text-amber-700 border-amber-200/80',
+        rose: 'bg-rose-50 text-rose-700 border-rose-200/80',
+        blue: 'bg-blue-50 text-[#0052CC] border-blue-200/80',
+        slate: 'bg-slate-100 text-slate-700 border-slate-200/80',
+      };
+      const badgeClass = toneStyles[tone] || toneStyles.slate;
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs flex flex-col items-center justify-between text-center min-h-[142px]">
+          <div class="flex items-center justify-center gap-1.5">
+            <span class="text-xs font-semibold text-slate-500">${title}</span>
+            ${tooltipText ? infoTooltipHtml(tooltipText) : ''}
+          </div>
+          <div class="text-3xl font-bold tracking-tight text-slate-900 tabular-nums my-2">${value}</div>
+          <div>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badgeClass}">${badgeText}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const BADGE_STYLES = {
+      Critical: ['bg-rose-50 text-rose-700 border-rose-200/80', 'bg-rose-500'],
+      Watchlist: ['bg-amber-50 text-amber-700 border-amber-200/80', 'bg-amber-500'],
+      Healthy: ['bg-emerald-50 text-emerald-700 border-emerald-200/80', 'bg-emerald-500'],
+      Delayed: ['bg-rose-50 text-rose-700 border-rose-200/80', 'bg-rose-500'],
+      'Behind Schedule': ['bg-amber-50 text-amber-700 border-amber-200/80', 'bg-amber-500'],
+      'On Track': ['bg-emerald-50 text-emerald-700 border-emerald-200/80', 'bg-emerald-500'],
+      Done: ['bg-blue-50 text-[#0052CC] border-blue-200/80', 'bg-[#0052CC]'],
+      'Not in plan': ['bg-amber-50 text-amber-700 border-amber-200/80', 'bg-amber-500'],
+      Late: ['bg-rose-50 text-rose-700 border-rose-200/80', 'bg-rose-500'],
+    };
+
+    function statusBadgeHtml(status, label) {
+      const [cls, dot] = BADGE_STYLES[status] || BADGE_STYLES.Healthy;
+      return `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${cls}">
+          <span class="w-1.5 h-1.5 rounded-full ${dot}"></span>
+          ${label || status}
+        </span>
+      `;
+    }
+
+    function epicHealthHtml(e) {
+      return `
+        ${statusBadgeHtml(e.status)}
+        ${e.delayedDays > 0 ? `<div class="text-[11px] font-semibold text-rose-600 mt-0.5">+${e.delayedDays}d overdue</div>` : ''}
+      `;
+    }
+
+    function planBadgeHtml(inPlan) {
+      return inPlan
+        ? '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-blue-50 text-[#0052CC] border-blue-200/80 whitespace-nowrap">In plan</span>'
+        : '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-amber-50 text-amber-700 border-amber-200/80 whitespace-nowrap">Not in plan</span>';
+    }
+
+    function priorityBadgeHtml(priority) {
+      const styles = {
+        Critical: 'bg-rose-50 text-rose-700 border-rose-200/80',
+        High: 'bg-amber-50 text-amber-700 border-amber-200/80',
+        Medium: 'bg-slate-100 text-slate-700 border-slate-200/80',
+      };
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${styles[priority] || styles.Medium}">${priority}</span>`;
+    }
+
+    function issueTypeBadgeHtml(type) {
+      const spec = WORKFLOW_SPECS[type] || WORKFLOW_SPECS.Task;
+      return `
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${spec.badgeBg}">
+          <span class="w-1.5 h-1.5 rounded-full" style="background-color:${spec.dotColor}"></span>
+          ${spec.label}
+        </span>
+      `;
+    }
+
+    function progressHtml(done, total, label, track) {
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      return `
+        <div class="min-w-[110px]">
+          <div class="h-1.5 rounded-full ${track || 'bg-slate-200'} overflow-hidden mb-1">
+            <div class="h-1.5 rounded-full bg-[#0052CC]" style="width:${pct}%"></div>
+          </div>
+          <div class="text-xs font-semibold text-slate-700 tabular-nums">${label}</div>
+        </div>
+      `;
+    }
+
+    function initials(name) {
+      return name
+        .split(' ')
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
+    }
+    function avatarHtml(name, members) {
+      const color = AVATAR_COLORS[Math.max(0, members.indexOf(name)) % AVATAR_COLORS.length];
+      return `<span title="${name}" class="inline-flex w-6 h-6 rounded-full text-white text-[10px] font-bold items-center justify-center border-2 border-white -mr-1.5" style="background-color:${color}">${initials(name)}</span>`;
+    }
+    function avatarStackHtml(names, members) {
+      return `<span class="inline-flex items-center pr-1.5">${names.map((n) => avatarHtml(n, members)).join('')}</span>`;
+    }
+
+    function chartLegendHtml(series, showPredLine, targetPct) {
+      return `
+        <div class="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600">
+          ${series
+            .map(
+              (s) => `<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs" style="background-color:${s.color}"></span>${s.label}</span>`
+            )
+            .join('')}
+          ${
+            showPredLine
+              ? `<span class="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                  <span class="inline-flex items-center"><span class="w-3 h-0.5 bg-emerald-500"></span><span class="w-2 h-2 rounded-full bg-emerald-500 -ml-1"></span></span>
+                  Predictability %
+                </span>`
+              : ''
+          }
+          ${targetPct ? `<span class="inline-flex items-center gap-1.5 text-amber-700 font-semibold"><span class="w-4 border-t-2 border-dashed border-amber-600"></span>Target ${targetPct}%</span>` : ''}
+        </div>
+      `;
+    }
+
+    // Predictability line + optional dashed target line, drawn over the bar area (0–100%).
+    function predOverlayHtml(monthsData, targetPct) {
+      const n = Math.max(1, monthsData.length);
+      const pts = monthsData.map((m, idx) => `${(((idx + 0.5) / n) * 100).toFixed(2)},${(100 - Math.min(100, Math.max(0, m.pred || 0))).toFixed(2)}`).join(' ');
+      return `
+        <div class="relative h-44 w-full pointer-events-none z-10">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 w-full h-full overflow-visible">
+            ${
+              targetPct
+                ? `<line x1="0" x2="100" y1="${100 - targetPct}" y2="${100 - targetPct}" stroke="#D97706" stroke-width="1.6" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" />`
+                : ''
+            }
+            ${monthsData.length > 1 ? `<polyline fill="none" stroke="#10B981" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />` : ''}
+          </svg>
+          ${monthsData
+            .map((m, idx) => {
+              const x = ((idx + 0.5) / n) * 100;
+              const y = 100 - Math.min(100, Math.max(0, m.pred || 0));
+              return `
+                <div class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center" style="left:${x}%; top:${y}%;">
+                  <span class="mb-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50/95 text-emerald-700 border border-emerald-200 shadow-2xs tabular-nums whitespace-nowrap">${m.pred}%</span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-xs"></span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+
+    // Bars use at most ~55% of the chart height, so they never run into the predictability line.
+    const BAR_ZONE = 0.55;
+
+    function groupedBarChartHtml({ title, tooltipText, monthsData, series, showPredLine = true, targetPct = null }) {
+      const rawMax = Math.max(1, ...monthsData.flatMap((m) => series.map((s) => m[s.key] || 0)));
+      const yMax = rawMax / BAR_ZONE;
+      const n = Math.max(1, monthsData.length);
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-bold text-slate-900">${title}</h2>
+              ${tooltipText ? infoTooltipHtml(tooltipText) : ''}
+            </div>
+            ${chartLegendHtml(series, showPredLine, targetPct)}
+          </div>
+          <div class="relative pt-2">
+            ${showPredLine && monthsData.length > 0 ? predOverlayHtml(monthsData, targetPct) : ''}
+            <div class="${showPredLine ? '-mt-44' : ''} grid gap-3 sm:gap-5 items-end border-b border-slate-200 pb-2 relative" style="grid-template-columns:repeat(${n},minmax(0,1fr))">
+              ${monthsData
+                .map(
+                  (m) => `
+                  <div class="flex flex-col items-center gap-2">
+                    <div class="h-44 w-full flex items-end justify-center gap-1.5 px-1">
+                      ${series
+                        .map((s) => {
+                          const val = m[s.key] || 0;
+                          const pct = Math.max(2, Math.round((val / yMax) * 100));
+                          return `
+                            <div class="flex-1 max-w-[34px] flex flex-col items-center justify-end h-full">
+                              <span class="text-[10px] font-bold text-slate-700 tabular-nums mb-1">${val}</span>
+                              <div class="w-full rounded-t-md" style="height:${pct}%; background-color:${s.color};" title="${m.month} — ${s.label}: ${val}"></div>
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>
+                    <span class="text-[11px] font-semibold text-slate-600 pt-1 whitespace-nowrap">${m.month.replace(' 2026', '')}</span>
+                  </div>
+                `
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // One stacked bar per month (Bug at the bottom, then Task, then Story) with the month total on top.
+    function stackedBarChartHtml({ title, tooltipText, monthsData, series, targetPct = null }) {
+      const totals = monthsData.map((m) => series.reduce((s, x) => s + (m[x.key] || 0), 0));
+      const yMax = Math.max(1, ...totals) / BAR_ZONE;
+      const n = Math.max(1, monthsData.length);
+      const stackOrder = ['Bug', 'Task', 'Story'].map((k) => series.find((s) => s.key === k)).filter(Boolean);
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-bold text-slate-900">${title}</h2>
+              ${tooltipText ? infoTooltipHtml(tooltipText) : ''}
+            </div>
+            ${chartLegendHtml(series, true, targetPct)}
+          </div>
+          <div class="relative pt-2">
+            ${monthsData.length > 0 ? predOverlayHtml(monthsData, targetPct) : ''}
+            <div class="-mt-44 grid gap-3 sm:gap-5 items-end border-b border-slate-200 pb-2 relative" style="grid-template-columns:repeat(${n},minmax(0,1fr))">
+              ${monthsData
+                .map((m, idx) => {
+                  const total = totals[idx];
+                  const colPct = Math.max(2, Math.round((total / yMax) * 100));
+                  return `
+                    <div class="flex flex-col items-center gap-2">
+                      <div class="h-44 w-full flex flex-col items-center justify-end">
+                        <span class="text-[11px] font-bold text-slate-900 tabular-nums mb-1">${total}</span>
+                        <div class="w-full max-w-[56px] flex flex-col-reverse rounded-t-md overflow-hidden" style="height:${colPct}%">
+                          ${stackOrder
+                            .map((s) => {
+                              const val = m[s.key] || 0;
+                              const pct = total > 0 ? (val / total) * 100 : 0;
+                              return val > 0
+                                ? `<div class="w-full flex items-center justify-center text-[10px] font-bold text-white tabular-nums" style="height:${pct}%; background-color:${s.color};" title="${m.month} — ${s.label}: ${val}">${val}</div>`
+                                : '';
+                            })
+                            .join('')}
+                        </div>
+                      </div>
+                      <span class="text-[11px] font-semibold text-slate-600 pt-1 whitespace-nowrap">${m.month.replace(' 2026', '')}</span>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function sectionHeaderHtml(title, tooltip, rightHtml) {
+      return `
+        <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <h2 class="text-sm font-bold text-slate-900">${title}</h2>
+            ${tooltip ? infoTooltipHtml(tooltip) : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500">${rightHtml || ''}</div>
+        </div>
+      `;
+    }
+
+    function legendDot(color, label) {
+      return `<span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${color}"></span>${label}</span>`;
+    }
+
+    // =========================================================================
+    // 7. VIEW RENDERERS (CPO, VP R&D, TEAM LEADER)
+    // =========================================================================
+
+    // ---------- CPO: one Roadmap screen ----------
+    function renderCpoView(root, ctxBar) {
+      ctxBar.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          ${groupDropdownHtml('cpoGroups', 'dd-cpo-groups', true)}
+          ${initiativeDropdownHtml('cpoInitiatives', 'dd-cpo-initiatives')}
+          ${planDropdownHtml()}
+        </div>
+      `;
+
+      const epics = EPICS.filter(
+        (e) =>
+          state.cpoGroups.includes(e.group) &&
+          state.cpoInitiatives.includes(e.initiative) &&
+          state.cpoPlan.includes(e.inPlan ? 'In plan' : 'Not in plan')
+      );
+      const inWindow = epics.filter((e) => monthPos(e.target) >= 0 && monthPos(e.start) < 6);
+
+      // KPIs (Jun–Nov 2026, scaled to the selected groups)
+      const selectedGroups = DATABASE.groups.filter((g) => state.cpoGroups.includes(g.name));
+      const plannedShare =
+        selectedGroups.reduce((s, g) => s + g.plannedEpics, 0) / DATABASE.groups.reduce((s, g) => s + g.plannedEpics, 0);
+      const totalPlanned = Math.max(1, Math.round(DATABASE.monthlyEpicsTrend.reduce((s, m) => s + m.planned, 0) * plannedShare));
+      const weightedPred =
+        selectedGroups.reduce((s, g) => s + g.epicPredictability * g.plannedEpics, 0) /
+        Math.max(1, selectedGroups.reduce((s, g) => s + g.plannedEpics, 0));
+      const totalCompleted = Math.round((totalPlanned * weightedPred) / 100);
+      const epicPred = Math.round((totalCompleted / totalPlanned) * 100);
+      const notInPlan = inWindow.filter((e) => !e.inPlan);
+      const lateEpics = inWindow.filter(isLate);
+
+      // Roadmap
+      const todayPct = (monthPos(TODAY_ISO) / 6) * 100;
+      const pct = (pos) => Math.min(100, Math.max(0, (pos / 6) * 100));
+      const gridLines = [1, 2, 3, 4, 5]
+        .map((k) => `<div class="absolute top-0 bottom-0 border-l border-slate-100" style="left:${(k / 6) * 100}%"></div>`)
+        .join('');
+      const todayLine = `<div class="absolute top-0 bottom-0 border-l-2 border-dashed border-rose-400 z-10" style="left:${todayPct}%"></div>`;
+      const barStyle = (e) => {
+        if (e.status === 'Done') return 'background-color:#10B981;';
+        const base = e.inPlan ? 'background-color:#0052CC;' : 'background:repeating-linear-gradient(45deg,#F59E0B 0 6px,#FBBF24 6px 12px);';
+        const ring = e.status === 'Delayed' ? 'box-shadow:0 0 0 2px #fff, 0 0 0 4px #E11D48;' : e.status === 'Behind Schedule' ? 'box-shadow:0 0 0 2px #fff, 0 0 0 4px #F59E0B;' : '';
+        return base + ring;
+      };
+
+      const roadmapRows = groupByInitiative(inWindow)
+        .map(([name, list]) => {
+          const ini = INITIATIVES.find((i) => i.name === name) || { inPlan: true, group: list[0].group };
+          const idx = ALL_INITIATIVES.indexOf(name);
+          const expanded = state.cpoExpanded.includes(name);
+          const start = Math.min(...list.map((e) => monthPos(e.start)));
+          const end = Math.max(...list.map((e) => monthPos(e.target)));
+          const late = list.filter(isLate).length;
+          const allDone = list.every((e) => !isOpen(e));
+          const iniStatus = !ini.inPlan
+            ? statusBadgeHtml('Not in plan')
+            : late > 0
+            ? statusBadgeHtml(list.some((e) => e.status === 'Delayed') ? 'Late' : 'Behind Schedule', `${late} Late`)
+            : allDone
+            ? statusBadgeHtml('Done')
+            : statusBadgeHtml('On Track');
+          const iniBar = ini.inPlan ? 'background-color:#0052CC;' : 'background:repeating-linear-gradient(45deg,#F59E0B 0 6px,#FBBF24 6px 12px);';
+
+          const header = `
+            <div class="flex items-stretch border-t border-slate-100 hover:bg-slate-50/70 cursor-pointer" onclick="toggleCpoInitiative(${idx})">
+              <div class="w-[270px] shrink-0 px-4 py-2.5">
+                <div class="text-sm font-bold text-slate-900"><span class="text-slate-400 mr-1">${expanded ? '▾' : '▸'}</span>${name}</div>
+                <div class="text-[11px] text-slate-500 pl-4">${ini.group} · ${list.length} Epic${list.length > 1 ? 's' : ''}</div>
+              </div>
+              <div class="flex-1 relative">
+                ${gridLines}${todayLine}
+                <div class="absolute top-1/2 -translate-y-1/2 h-3.5 rounded-md" style="left:${pct(start)}%; width:${Math.max(1, pct(end) - pct(start))}%; ${iniBar}"></div>
+              </div>
+              <div class="w-[140px] shrink-0 px-3 flex items-center">${iniStatus}</div>
+            </div>
+          `;
+
+          const rows = expanded
+            ? list
+                .map((e) => {
+                  const team = teamById(e.teamId);
+                  return `
+                    <div class="flex items-stretch border-t border-slate-100 bg-slate-50/40 hover:bg-blue-50/40 cursor-pointer" onclick="drillToVpGroup('${e.group}')">
+                      <div class="w-[270px] shrink-0 pl-9 pr-3 py-2">
+                        <div class="text-xs font-semibold text-slate-800 truncate"><span class="jira-link mr-1">${e.key}</span>${e.title}</div>
+                        <div class="text-[11px] text-slate-500 truncate">${team.name}</div>
+                      </div>
+                      <div class="flex-1 relative">
+                        ${gridLines}${todayLine}
+                        <div class="absolute top-1/2 -translate-y-1/2 h-2.5 rounded" style="left:${pct(monthPos(e.start))}%; width:${Math.max(1, pct(monthPos(e.target)) - pct(monthPos(e.start)))}%; ${barStyle(e)}" title="${e.key} · ${fmtDate(e.start)} → ${fmtDate(e.target)}"></div>
+                      </div>
+                      <div class="w-[140px] shrink-0 px-3 flex flex-col justify-center">
+                        ${!e.inPlan && e.status === 'On Track' ? statusBadgeHtml('Not in plan') : statusBadgeHtml(e.status, e.delayedDays > 0 ? `${e.status === 'Delayed' ? 'Delayed' : 'Behind'} +${e.delayedDays}d` : null)}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')
+            : '';
+          return header + rows;
+        })
+        .join('');
+
+      // Owner table: late first
+      const rank = (e) => (e.status === 'Delayed' ? 0 : e.status === 'Behind Schedule' ? 1 : !e.inPlan ? 2 : e.status === 'On Track' ? 3 : 4);
+      const ownerRows = inWindow
+        .slice()
+        .sort((a, b) => rank(a) - rank(b) || b.delayedDays - a.delayedDays || a.target.localeCompare(b.target))
+        .map((e) => {
+          const grp = DATABASE.groups.find((g) => g.name === e.group);
+          const statusHtml =
+            !e.inPlan && e.status === 'On Track'
+              ? statusBadgeHtml('Not in plan')
+              : statusBadgeHtml(e.status, e.delayedDays > 0 ? `${e.status === 'Delayed' ? 'Delayed' : 'Behind'} +${e.delayedDays}d` : null);
+          return `
+            <tr class="hover:bg-slate-50/90 cursor-pointer" onclick="drillToVpGroup('${e.group}')">
+              <td class="px-4 py-2.5">
+                <div class="jira-link text-xs">${e.key}</div>
+                <div class="text-xs font-semibold text-slate-900 leading-snug">${e.title}</div>
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="text-xs font-bold text-slate-900">${e.group}</div>
+                <div class="text-[11px] text-slate-500">VP R&amp;D: ${grp ? grp.vp : ''}</div>
+              </td>
+              <td class="px-3 py-2.5">${statusHtml}</td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      root.innerHTML = `
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          ${kpiCardHtml(
+            'Epic Predictability',
+            `${epicPred}%`,
+            'Target: ≥85%',
+            epicPred >= 85 ? 'emerald' : 'amber',
+            'Share of planned Epics that were done on time (Jun–Nov 2026, selected R&D Groups).'
+          )}
+          ${kpiCardHtml(
+            'Planned vs. Completed Epics',
+            `${totalCompleted} / ${totalPlanned}`,
+            `${totalPlanned - totalCompleted} Remaining`,
+            'blue',
+            'Epics completed compared with Epics planned (Jun–Nov 2026), and how many are Remaining.'
+          )}
+          ${kpiCardHtml(
+            'Not in Plan',
+            `${notInPlan.length} Epic${notInPlan.length === 1 ? '' : 's'}`,
+            'Added after the plan was set',
+            notInPlan.length > 0 ? 'amber' : 'emerald',
+            'Epics on the Roadmap that were added after the plan was set. Many of these means the plan keeps changing. Target: a limit to agree with the CPO.'
+          )}
+        </section>
+
+        <section class="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
+          <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              'Roadmap — Initiatives &amp; Epics',
+              'Each Initiative holds Epics. Click an Initiative to open or close its Epics. Click an Epic to see its R&D Group in the VP R&D view.',
+              `<span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-2 rounded-sm bg-[#0052CC]"></span>In plan</span>
+               <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-2 rounded-sm" style="background:repeating-linear-gradient(45deg,#F59E0B 0 3px,#FBBF24 3px 6px)"></span>Not in plan</span>
+               <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-2 rounded-sm bg-white" style="box-shadow:0 0 0 2px #E11D48"></span>Late</span>
+               <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-2 rounded-sm bg-emerald-500"></span>Done</span>
+               <span class="inline-flex items-center gap-1.5 text-rose-600 font-semibold"><span class="h-3 border-l-2 border-dashed border-rose-400"></span>Today</span>`
+            )}
+            <div class="overflow-x-auto">
+              <div class="min-w-[760px]">
+                <div class="flex items-center text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/60 h-9">
+                  <div class="w-[270px] shrink-0 px-4">Initiative / Epic</div>
+                  <div class="flex-1 grid grid-cols-6 text-center normal-case tracking-normal">${ROADMAP_MONTHS.map((m) => `<span>${m}</span>`).join('')}</div>
+                  <div class="w-[140px] shrink-0 px-3">Status</div>
+                </div>
+                ${roadmapRows || '<div class="px-5 py-8 text-center text-sm text-slate-500">No Initiatives match the selected filters.</div>'}
+              </div>
+            </div>
+            <div class="border-t border-slate-200 bg-slate-50/70 px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-bold text-slate-700">Not in plan yet — waiting for a decision:</span>
+              ${BACKLOG_REQUESTS.map((r) => `<span class="px-2.5 py-0.5 rounded-full border border-slate-300 bg-white text-slate-700 font-semibold">${r}</span>`).join('')}
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              'Who Owns Each Epic',
+              'Every Epic on the Roadmap and the R&D Group responsible for it. Late Epics come first. Click a row to open that Group in the VP R&D view.',
+              `<span>${lateEpics.length} late · late first</span>`
+            )}
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/60">
+                    <th class="px-4 py-3">Epic</th>
+                    <th class="px-3 py-3">R&amp;D Group</th>
+                    <th class="px-3 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">${ownerRows || '<tr><td colspan="3" class="px-4 py-8 text-center text-sm text-slate-500">No Epics match the selected filters.</td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    // ---------- VP R&D ----------
+    function initiativeHeaderStatus(name, list) {
+      const ini = INITIATIVES.find((i) => i.name === name);
+      const late = list.filter(isLate).length;
+      if (late > 0) return statusBadgeHtml(list.some((e) => e.status === 'Delayed') ? 'Late' : 'Behind Schedule', `${late} Late`);
+      if (ini && !ini.inPlan) return statusBadgeHtml('Not in plan');
+      if (list.every((e) => !isOpen(e))) return statusBadgeHtml('Done');
+      return statusBadgeHtml('On Track');
+    }
+
+    function renderVpRndView(root, ctxBar) {
+      const showGroupBadge = state.vpGroups.length > 1;
+      const groupTeams = DATABASE.teams.filter((t) => state.vpGroups.includes(t.group) && state.vpTeamIds.includes(t.id));
+
+      if (state.mode === 'operational') {
+        ctxBar.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            ${groupDropdownHtml('vpGroups', 'dd-vp-groups', false)}
+            ${vpTeamDropdownHtml()}
+            ${initiativeDropdownHtml('vpInitiatives', 'dd-vp-initiatives')}
+            ${statusDropdownHtml('vpStatuses')}
+          </div>
+        `;
+
+        const selectedTeams = groupTeams.filter((t) => state.vpStatuses.includes(t.status));
+        const teamIds = selectedTeams.map((t) => t.id);
+        const openEpics = EPICS.filter((e) => isOpen(e) && teamIds.includes(e.teamId) && state.vpInitiatives.includes(e.initiative));
+
+        const critTeams = selectedTeams.filter((t) => t.status === 'Critical').length;
+        const watchTeams = selectedTeams.filter((t) => t.status === 'Watchlist').length;
+        const delayed = openEpics.filter((e) => e.status === 'Delayed').length;
+        const behind = openEpics.filter((e) => e.status === 'Behind Schedule').length;
+        const dueSoon = openEpics.filter((e) => !isLate(e) && daysFromToday(e.target) >= 0 && daysFromToday(e.target) <= 30);
+
+        const teamTilesHtml = selectedTeams
+          .map(
+            (t) => `
+            <button type="button" onclick="drillToTeam('${t.id}')" class="team-tile text-left rounded-xl border border-slate-200/90 bg-white hover:border-slate-300 p-3.5 text-slate-900 cursor-pointer flex flex-col justify-between gap-2">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="font-bold text-xs text-slate-900 leading-snug">${t.name}</div>
+                  ${showGroupBadge ? `<div class="flex items-center gap-1 mt-1">${groupTagHtml()}<span class="text-[11px] font-medium text-slate-600">${t.group}</span></div>` : ''}
+                </div>
+                ${statusBadgeHtml(t.status)}
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-600 pt-1 border-t border-slate-200/60 tabular-nums">
+                <span>Open Epics: <strong class="text-slate-900">${t.ownedOpenEpics.length}</strong></span>
+                <span>Late: <strong class="${t.lateEpics.length ? 'text-rose-600' : 'text-slate-900'}">${t.lateEpics.length}</strong></span>
+              </div>
+            </button>
+          `
+          )
+          .join('');
+
+        const rowsHtml = groupByInitiative(openEpics)
+          .map(([name, list]) => {
+            const idx = ALL_INITIATIVES.indexOf(name);
+            const collapsed = state.vpCollapsed.includes(name);
+            const done = list.reduce((s, e) => s + e.done, 0);
+            const total = list.reduce((s, e) => s + e.total, 0);
+            const header = `
+              <tr class="bg-blue-50/60 hover:bg-blue-50 cursor-pointer" onclick="toggleVpInitiative(${idx})">
+                <td class="px-5 py-3" colspan="2">
+                  <div class="font-bold text-slate-900 text-sm"><span class="text-slate-400 mr-1">${collapsed ? '▸' : '▾'}</span>Initiative: ${name}</div>
+                  <div class="text-[11px] text-slate-500 pl-4">${list.length} Epic${list.length > 1 ? 's' : ''}</div>
+                </td>
+                <td class="px-4 py-3">${progressHtml(done, total, `${done} / ${total} items done`, 'bg-blue-100')}</td>
+                <td class="px-4 py-3"></td>
+                <td class="px-4 py-3">${initiativeHeaderStatus(name, list)}</td>
+                <td class="px-5 py-3"></td>
+              </tr>
+            `;
+            const rows = collapsed
+              ? ''
+              : list
+                  .map((e) => {
+                    const team = teamById(e.teamId);
+                    const past = daysFromToday(e.target) < 0;
+                    return `
+                      <tr class="hover:bg-slate-50/80">
+                        <td class="pl-10 pr-4 py-3">
+                          <div class="flex items-center gap-2"><span class="jira-link text-xs">${e.key}</span><span class="font-semibold text-slate-900 text-sm">${e.title}</span></div>
+                        </td>
+                        <td class="px-4 py-3">
+                          <button type="button" onclick="drillToTeam('${team.id}')" class="text-xs font-semibold text-slate-800 hover:text-[#0052CC] cursor-pointer text-left">${team.name}</button>
+                          ${showGroupBadge ? `<div class="flex items-center gap-1 mt-1">${groupTagHtml()}<span class="text-[11px] text-slate-500">${e.group}</span></div>` : ''}
+                        </td>
+                        <td class="px-4 py-3">${progressHtml(e.done, e.total, `${e.total - e.done} open of ${e.total}`)}</td>
+                        <td class="px-4 py-3">${planBadgeHtml(e.inPlan)}</td>
+                        <td class="px-4 py-3">${epicHealthHtml(e)}</td>
+                        <td class="px-5 py-3 text-right text-xs tabular-nums ${past ? 'font-bold text-rose-600' : 'font-medium text-slate-600'}">${fmtDate(e.target)}</td>
+                      </tr>
+                    `;
+                  })
+                  .join('');
+            return header + rows;
+          })
+          .join('');
+
+        root.innerHTML = `
+          <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            ${kpiCardHtml(
+              'Teams Need Attention',
+              critTeams + watchTeams,
+              `${critTeams} Critical · ${watchTeams} Watchlist · Target: 0`,
+              critTeams > 0 ? 'rose' : watchTeams > 0 ? 'amber' : 'emerald',
+              'Teams with a late Epic: Critical = an Epic Delayed more than 10 days, Watchlist = an Epic Behind 1–10 days.'
+            )}
+            ${kpiCardHtml(
+              'Late Epics',
+              delayed + behind,
+              `${delayed} Delayed · ${behind} Behind · Target: 0`,
+              delayed > 0 ? 'rose' : behind > 0 ? 'amber' : 'emerald',
+              'Open Epics past their Jira target date: Delayed (more than 10 days) or Behind (1–10 days).'
+            )}
+            ${kpiCardHtml(
+              'Epics Due Soon',
+              dueSoon.length,
+              'Due in the next 30 days',
+              'blue',
+              'Open Epics that are on time today but due in the next 30 days. Check them before they become late.'
+            )}
+          </section>
+
+          <section class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <h2 class="text-sm font-bold text-slate-900">Team Health Overview</h2>
+                ${infoTooltipHtml('Team health is based on the team’s own Epics. Click any team card to open its Team Leader view.')}
+              </div>
+              <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                ${legendDot('bg-rose-500', 'Critical: an Epic Delayed &gt;10d')}
+                ${legendDot('bg-amber-500', 'Watchlist: an Epic Behind 1–10d')}
+                ${legendDot('bg-emerald-500', 'Healthy: all Epics on time')}
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              ${teamTilesHtml || '<div class="col-span-full text-center text-sm text-slate-500 py-6">No teams match the selected filters.</div>'}
+            </div>
+          </section>
+
+          <section class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              'Open Initiatives &amp; Epics',
+              'Open Epics grouped by Initiative. Click an Initiative to open or close it. Click a team to see its Bugs, Stories and Tasks in the Team Leader view.',
+              `<span><strong>Initiative</strong> → <strong>Epic</strong></span><span class="tabular-nums">${openEpics.length} Open · ${delayed + behind} Late</span>`
+            )}
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/60">
+                    <th class="px-5 py-3">Initiative › Epic</th>
+                    <th class="px-4 py-3">Team</th>
+                    <th class="px-4 py-3">Open Items</th>
+                    <th class="px-4 py-3">Plan</th>
+                    <th class="px-4 py-3">Health</th>
+                    <th class="px-5 py-3 text-right">Target Date</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">${rowsHtml || '<tr><td colspan="6" class="px-5 py-8 text-center text-sm text-slate-500">No open Epics match the selected filters.</td></tr>'}</tbody>
+              </table>
+            </div>
+            <div class="px-5 py-2.5 text-xs text-slate-500 bg-slate-50/70 border-t border-slate-100">Bugs, Stories and Tasks are shown in the Team Leader view.</div>
+          </section>
+        `;
+      } else {
+        // VP R&D SUMMARY — Epic level
+        ctxBar.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            ${groupDropdownHtml('vpGroups', 'dd-vp-groups', false)}
+            ${vpTeamDropdownHtml()}
+            ${initiativeDropdownHtml('vpInitiatives', 'dd-vp-initiatives')}
+            ${monthDropdownHtml()}
+          </div>
+        `;
+
+        const teamIds = groupTeams.map((t) => t.id);
+        const groups = DATABASE.groups.filter((g) => state.vpGroups.includes(g.name));
+        const weights = DATABASE.monthlyEpicsTrend.map((m) => m.planned);
+        const selIdx = ALL_MONTHS.map((m, i) => (state.selectedMonths.includes(m) ? i : -1)).filter((i) => i >= 0);
+
+        const monthly = selIdx.map((i) => ({ month: ALL_MONTHS[i], planned: 0, completed: 0 }));
+        groups.forEach((g) => {
+          const plannedAll = distributeByWeights(g.plannedEpics, weights);
+          const plannedSel = selIdx.map((i) => plannedAll[i]);
+          const completedTotal = Math.round((plannedSel.reduce((s, v) => s + v, 0) * g.epicPredictability) / 100);
+          // Spread the missed Epics evenly across the selected months.
+          const misses = plannedSel.reduce((s, v) => s + v, 0) - completedTotal;
+          const missAt = plannedSel.map(() => 0);
+          for (let k = 0; k < misses; k++) {
+            let pos = Math.min(plannedSel.length - 1, Math.floor(((k + 0.5) * plannedSel.length) / misses));
+            let guard = 0;
+            while (missAt[pos] >= plannedSel[pos] && guard++ < plannedSel.length) pos = (pos + 1) % plannedSel.length;
+            missAt[pos] += 1;
+          }
+          plannedSel.forEach((p, k) => {
+            monthly[k].planned += p;
+            monthly[k].completed += p - missAt[k];
+          });
+        });
+        monthly.forEach((m) => (m.pred = m.planned > 0 ? Math.round((m.completed / m.planned) * 100) : 0));
+        const totalPlanned = monthly.reduce((s, m) => s + m.planned, 0);
+        const totalCompleted = monthly.reduce((s, m) => s + m.completed, 0);
+        const epicPred = totalPlanned > 0 ? Math.round((totalCompleted / totalPlanned) * 100) : 0;
+
+        const epics = EPICS.filter((e) => teamIds.includes(e.teamId) && state.vpInitiatives.includes(e.initiative));
+        const late = epics.filter(isLate);
+        const avgDelay = late.length ? Math.round(late.reduce((s, e) => s + e.delayedDays, 0) / late.length) : 0;
+        const avgPred = groupTeams.length ? Math.round(groupTeams.reduce((s, t) => s + t.pred, 0) / groupTeams.length) : 0;
+        const flowEff = Math.min(82, Math.max(54, Math.round(avgPred * 0.78)));
+
+        const rowsHtml = groupByInitiative(epics)
+          .map(([name, list]) => {
+            const idx = ALL_INITIATIVES.indexOf(name);
+            const collapsed = state.vpCollapsed.includes(name);
+            const done = list.reduce((s, e) => s + e.done, 0);
+            const total = list.reduce((s, e) => s + e.total, 0);
+            const header = `
+              <tr class="bg-blue-50/60 hover:bg-blue-50 cursor-pointer" onclick="toggleVpInitiative(${idx})">
+                <td class="px-5 py-3" colspan="2">
+                  <div class="font-bold text-slate-900 text-sm"><span class="text-slate-400 mr-1">${collapsed ? '▸' : '▾'}</span>Initiative: ${name}</div>
+                  <div class="text-[11px] text-slate-500 pl-4">${list.length} Epic${list.length > 1 ? 's' : ''}</div>
+                </td>
+                <td class="px-4 py-3">${progressHtml(done, total, `${done} / ${total} done`, 'bg-blue-100')}</td>
+                <td class="px-4 py-3"></td>
+                <td class="px-4 py-3">${initiativeHeaderStatus(name, list)}</td>
+              </tr>
+            `;
+            const rows = collapsed
+              ? ''
+              : list
+                  .map((e) => {
+                    const team = teamById(e.teamId);
+                    return `
+                      <tr class="hover:bg-slate-50/80">
+                        <td class="pl-10 pr-4 py-3"><div class="flex items-center gap-2"><span class="jira-link text-xs">${e.key}</span><span class="font-semibold text-slate-900 text-sm">${e.title}</span></div></td>
+                        <td class="px-4 py-3"><button type="button" onclick="drillToTeam('${team.id}')" class="text-xs font-semibold text-slate-800 hover:text-[#0052CC] cursor-pointer text-left">${team.name}</button></td>
+                        <td class="px-4 py-3">${progressHtml(e.done, e.total, `${e.done} / ${e.total} done`)}</td>
+                        <td class="px-4 py-3">${planBadgeHtml(e.inPlan)}</td>
+                        <td class="px-4 py-3">${epicHealthHtml(e)}</td>
+                      </tr>
+                    `;
+                  })
+                  .join('');
+            return header + rows;
+          })
+          .join('');
+
+        root.innerHTML = `
+          <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            ${kpiCardHtml(
+              'Epic Predictability',
+              `${epicPred}%`,
+              'Target: ≥85%',
+              epicPred >= 85 ? 'emerald' : 'amber',
+              'Share of the Group’s planned Epics done on time, within the selected months.'
+            )}
+            ${kpiCardHtml(
+              'Planned vs. Completed Epics',
+              `${totalCompleted} / ${totalPlanned}`,
+              `${totalPlanned - totalCompleted} Remaining`,
+              'blue',
+              'Epics completed compared with Epics planned, within the selected months.'
+            )}
+            ${kpiCardHtml(
+              'Avg. Delay of Late Epics',
+              `${avgDelay}d`,
+              `${late.length} late Epic${late.length === 1 ? '' : 's'} · Target: 0d`,
+              late.length ? 'rose' : 'emerald',
+              'How many days late, on average, the late Epics are (Delayed or Behind).'
+            )}
+            ${kpiCardHtml(
+              'Flow Efficiency',
+              `${flowEff}%`,
+              'Target: ≥65%',
+              flowEff >= 65 ? 'emerald' : 'amber',
+              'Active work time compared with waiting time, from start to done.'
+            )}
+          </section>
+
+          ${groupedBarChartHtml({
+            title: 'Monthly Planned vs. Completed Epics &amp; Epic Predictability %',
+            tooltipText: 'Epics planned vs. Epics completed each month, with the monthly Epic Predictability and the 85% target.',
+            monthsData: monthly,
+            series: [
+              { key: 'planned', label: 'Planned Epics', color: '#94A3B8' },
+              { key: 'completed', label: 'Completed Epics', color: '#0052CC' },
+            ],
+            showPredLine: true,
+            targetPct: 85,
+          })}
+
+          <section class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              `Initiative &amp; Epic Delivery — ${state.vpGroups.length === 1 ? state.vpGroups[0] : `${state.vpGroups.length} Groups`}`,
+              'All Epics of the selected teams, grouped by Initiative, with progress and health. Click a team to open its Team Leader view.',
+              '<span><strong>Initiative</strong> → <strong>Epic</strong></span>'
+            )}
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/60">
+                    <th class="px-5 py-3">Initiative › Epic</th>
+                    <th class="px-4 py-3">Team</th>
+                    <th class="px-4 py-3">Progress</th>
+                    <th class="px-4 py-3">Plan</th>
+                    <th class="px-4 py-3">Health</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">${rowsHtml || '<tr><td colspan="5" class="px-5 py-8 text-center text-sm text-slate-500">No Epics match the selected filters.</td></tr>'}</tbody>
+              </table>
+            </div>
+          </section>
+        `;
+      }
+    }
+
+    // ---------- TEAM LEADER ----------
+    function closedWorkForTeam(team, types, monthFactor) {
+      const list = getTeamWorkEpics(team, true).map((x) => ({ ...x, w: x.own ? (isOpen(x.epic) ? 10 : 8) : 3 }));
+      const rows = list.map((x) => ({ ...x, Bug: 0, Story: 0, Task: 0 }));
+      ['Bug', 'Story', 'Task'].forEach((tp) => {
+        const total = types.includes(tp) ? Math.round(team.closed[tp] * monthFactor) : 0;
+        distributeByWeights(total, list.map((x) => x.w)).forEach((v, i) => (rows[i][tp] = v));
+      });
+      return rows.map((r) => ({ ...r, total: r.Bug + r.Story + r.Task }));
+    }
+
+    function closedItemsFor(team, row, members) {
+      const out = [];
+      const left = { Story: row.Story, Bug: row.Bug, Task: row.Task };
+      const order = ['Story', 'Bug', 'Task'];
+      const factor = { Bug: 0.75, Story: 1.15, Task: 0.95 };
+      for (let k = 0, guard = 0; out.length < Math.min(3, row.total) && guard < 9; guard++, k++) {
+        const tp = order[k % 3];
+        if (left[tp] <= 0) continue;
+        left[tp]--;
+        const h = hashStr(row.epic.key + tp + out.length);
+        const closedIso = row.epic.status === 'Done' ? row.epic.target : `2026-11-${String(16 + out.length * 2).padStart(2, '0')}`;
+        const d = parseDate(closedIso);
+        if (row.epic.status === 'Done') d.setDate(d.getDate() - out.length * 3);
+        out.push({
+          key: `${team.prefix}-${600 + ((hashStr(row.epic.key) % 40) * 5 + out.length) % 200}`,
+          type: tp,
+          title: DATABASE.sampleTitles[tp][h % 4],
+          assignee: members.length ? members[(hashStr(row.epic.key) + out.length) % members.length] : 'Unassigned',
+          closed: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          cycle: (team.cycle * factor[tp] + ((h % 5) - 2) * 0.2).toFixed(1),
+        });
+      }
+      return out;
+    }
+
+    function renderTeamLeaderView(root, ctxBar) {
+      const team = teamById(state.tlTeamId);
+      const members = getTeamMembers(team);
+
+      if (state.mode === 'operational') {
+        ctxBar.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            ${teamLeaderSingleDropdownHtml()}
+            ${tlEpicDropdownHtml()}
+            ${issueTypeDropdownHtml('tlIssueTypes')}
+            ${issuePriorityDropdownHtml('tlIssuePriorities')}
+            ${tlAssigneeDropdownHtml()}
+          </div>
+        `;
+
+        const prioOrder = { Critical: 0, High: 1, Medium: 2 };
+        const filteredTickets = team.openTickets
+          .filter(
+            (tk) =>
+              state.tlIssueTypes.includes(tk.type) &&
+              state.tlIssuePriorities.includes(tk.priority) &&
+              state.tlAssignees.includes(tk.assignee) &&
+              state.tlEpics.includes(tk.epicKey || 'none')
+          )
+          .sort((a, b) => prioOrder[a.priority] - prioOrder[b.priority] || b.agingDays - a.agingDays);
+
+        const countBy = (list) => ({
+          Bug: list.filter((i) => i.type === 'Bug').length,
+          Story: list.filter((i) => i.type === 'Story').length,
+          Task: list.filter((i) => i.type === 'Task').length,
+        });
+        const openByType = countBy(filteredTickets);
+        const critTickets = filteredTickets.filter((i) => i.priority === 'Critical');
+        const critByType = countBy(critTickets);
+        const openTypeBadge = state.tlIssueTypes.map((t) => `${openByType[t]} ${t}`).join(' · ') || '0 Items';
+        const critTypeBadge = state.tlIssueTypes.map((t) => `${critByType[t]} ${t}`).join(' · ') || '0 Critical';
+
+        const worst = team.lateEpics.slice().sort((a, b) => b.delayedDays - a.delayedDays)[0];
+        const healthBadge = worst
+          ? `${worst.key} ${worst.status === 'Delayed' ? 'Delayed' : 'Behind'} +${worst.delayedDays}d · Target: Healthy`
+          : 'All our Epics on time · Target: Healthy';
+        const healthTone = team.status === 'Critical' ? 'rose' : team.status === 'Watchlist' ? 'amber' : 'emerald';
+
+        // Our Epics — the team's share of each Epic it works on
+        const workEpics = getTeamWorkEpics(team, false);
+        const parts = workEpics.map((x) => ({ ...x, part: teamPartOfEpic(team, x.epic) }));
+        const ourDone = parts.reduce((s, x) => s + x.part.done, 0);
+        const ourTotal = parts.reduce((s, x) => s + x.part.total, 0);
+        const initiativesTouched = Array.from(new Set(parts.map((x) => x.epic.initiative)));
+
+        const epicCards = parts
+          .map(({ epic, own, part }) => {
+            const pctDone = part.total ? Math.round((part.done / part.total) * 100) : 0;
+            const label = epic.delayedDays > 0 ? `${epic.status === 'Delayed' ? 'Delayed' : 'Behind'} +${epic.delayedDays}d` : null;
+            return `
+              <div class="rounded-xl border border-slate-200/90 p-3.5 flex flex-col gap-2 bg-white">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="jira-link text-xs">${epic.key}</span>
+                  ${statusBadgeHtml(epic.status, label)}
+                </div>
+                <div class="text-xs font-semibold text-slate-900 leading-snug min-h-[32px]">${epic.title}</div>
+                <div class="text-[11px] text-slate-500 truncate">${epic.initiative} · ${own ? '<span class="font-semibold text-[#0052CC]">Our Epic</span>' : 'Shared'}</div>
+                <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-1.5 rounded-full bg-[#0052CC]" style="width:${pctDone}%"></div></div>
+                <div class="text-[11px] text-slate-600">Our part: <strong class="text-slate-900 tabular-nums">${part.done} / ${part.total}</strong> done</div>
+              </div>
+            `;
+          })
+          .join('');
+
+        const rowsHtml =
+          filteredTickets.length > 0
+            ? filteredTickets
+                .map((tk) => {
+                  const ep = tk.epicKey ? epicByKey(tk.epicKey) : null;
+                  return `
+                    <tr class="hover:bg-slate-50/80 transition-colors">
+                      <td class="px-5 py-3.5">
+                        <div class="flex items-center gap-2">
+                          <a href="#${tk.key}" onclick="event.preventDefault()" class="jira-link text-xs">${tk.key}</a>
+                          <span class="font-semibold text-slate-900 text-sm">${tk.title}</span>
+                        </div>
+                      </td>
+                      <td class="px-4 py-3.5">
+                        ${
+                          ep
+                            ? `<div class="jira-link text-xs">${ep.key}</div><div class="text-[11px] text-slate-500 leading-snug max-w-[180px]">${ep.title}</div>`
+                            : '<span class="text-xs text-slate-400">No Epic</span>'
+                        }
+                      </td>
+                      <td class="px-4 py-3.5">${issueTypeBadgeHtml(tk.type)}</td>
+                      <td class="px-4 py-3.5">${priorityBadgeHtml(tk.priority)}</td>
+                      <td class="px-4 py-3.5 text-xs font-medium text-slate-700">${tk.jiraStatus}</td>
+                      <td class="px-4 py-3.5 text-xs ${tk.unassigned ? 'font-bold text-rose-600' : 'text-slate-700'}">${tk.assignee}</td>
+                      <td class="px-5 py-3.5 text-right text-xs font-semibold tabular-nums ${tk.agingDays > 3 ? 'text-rose-600' : 'text-slate-600'}">${tk.agingDays}d</td>
+                    </tr>
+                  `;
+                })
+                .join('')
+            : `<tr><td colspan="7" class="px-5 py-8 text-center text-sm text-slate-500">No open Jira items match the selected filters.</td></tr>`;
+
+        root.innerHTML = `
+          <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            ${kpiCardHtml(
+              'Team Health',
+              team.status,
+              healthBadge,
+              healthTone,
+              'Based on the team’s own Epics: an Epic Delayed more than 10 days = Critical, an Epic Behind 1–10 days = Watchlist, all on time = Healthy.'
+            )}
+            ${kpiCardHtml('Total Open Items', filteredTickets.length, openTypeBadge, 'blue', 'Open Jira items in this team’s queue, by Issue Type.')}
+            ${kpiCardHtml(
+              'Open Critical Items',
+              critTickets.length,
+              `${critTypeBadge} · Target: 0`,
+              critTickets.length > 0 ? 'rose' : 'emerald',
+              'The team’s most urgent open items, each linked to its Epic.'
+            )}
+          </section>
+
+          <section class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              'Our Epics — Team Progress',
+              'Each Epic this team works on, and how much of the team’s own part is done. Shared Epics are owned by another team.',
+              `<span>Initiative: <strong class="text-slate-800">${initiativesTouched.join(', ') || '—'}</strong></span>
+               <span class="tabular-nums">Our team: <strong class="text-slate-800">${ourDone} / ${ourTotal}</strong> items done</span>`
+            )}
+            <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              ${epicCards || '<div class="col-span-full text-center text-sm text-slate-500 py-4">This team has no open Epics.</div>'}
+            </div>
+          </section>
+
+          <section class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              'Open Jira Items',
+              'All open Jira items for the selected team, sorted by Priority. Each item shows the Epic it belongs to.',
+              `<span>Each item shows its <strong>Epic</strong></span><span class="font-semibold tabular-nums">${filteredTickets.length} Open</span>`
+            )}
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/60">
+                    <th class="px-5 py-3">Item</th>
+                    <th class="px-4 py-3">Epic</th>
+                    <th class="px-4 py-3">Type</th>
+                    <th class="px-4 py-3">Priority</th>
+                    <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3">Assignee</th>
+                    <th class="px-5 py-3 text-right">Days Open</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">${rowsHtml}</tbody>
+              </table>
+            </div>
+          </section>
+        `;
+      } else {
+        // TEAM LEADER SUMMARY — closed work
+        ctxBar.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            ${teamLeaderSingleDropdownHtml()}
+            ${issueTypeDropdownHtml('tlIssueTypes')}
+            ${monthDropdownHtml()}
+          </div>
+        `;
+
+        const selectedTrendMonths = DATABASE.monthlyTrend.filter((m) => state.selectedMonths.includes(m.month));
+        const monthFactor = selectedTrendMonths.length / ALL_MONTHS.length;
+        const has = (tp) => state.tlIssueTypes.includes(tp);
+        const targetStory = has('Story') ? Math.round(team.closed.Story * monthFactor) : 0;
+        const targetTask = has('Task') ? Math.round(team.closed.Task * monthFactor) : 0;
+        const targetBug = has('Bug') ? Math.round(team.closed.Bug * monthFactor) : 0;
+
+        const storyMonthly = distributeByWeights(targetStory, selectedTrendMonths.map((m) => m.Story));
+        const taskMonthly = distributeByWeights(targetTask, selectedTrendMonths.map((m) => m.Task));
+        const bugMonthly = distributeByWeights(targetBug, selectedTrendMonths.map((m) => m.Bug));
+        const monthlyRowsData = selectedTrendMonths.map((m, idx) => ({
+          month: m.month,
+          Story: storyMonthly[idx] || 0,
+          Task: taskMonthly[idx] || 0,
+          Bug: bugMonthly[idx] || 0,
+          pred: Math.min(98, Math.max(68, team.pred + ((idx % 3) - 1) * 2)),
+        }));
+
+        const totalResolved = targetStory + targetTask + targetBug;
+        const resolvedBreakdown =
+          state.tlIssueTypes.map((tp) => `${tp === 'Story' ? targetStory : tp === 'Task' ? targetTask : targetBug} ${tp}`).join(' · ') || '0 Items';
+        const cycleByType =
+          [
+            has('Bug') ? `Bug ${(team.cycle * 0.75).toFixed(1)}d` : null,
+            has('Story') ? `Story ${(team.cycle * 1.15).toFixed(1)}d` : null,
+            has('Task') ? `Task ${(team.cycle * 0.95).toFixed(1)}d` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'N/A';
+        const flowEff = Math.min(84, Math.max(52, Math.round(team.pred * 0.78)));
+
+        const chartSeries = [
+          has('Story') ? { key: 'Story', label: 'Story', color: WORKFLOW_SPECS.Story.barColor } : null,
+          has('Task') ? { key: 'Task', label: 'Task', color: WORKFLOW_SPECS.Task.barColor } : null,
+          has('Bug') ? { key: 'Bug', label: 'Bug', color: WORKFLOW_SPECS.Bug.barColor } : null,
+        ].filter(Boolean);
+
+        // Closed work by Initiative → Epic → item
+        const closed = closedWorkForTeam(team, state.tlIssueTypes, monthFactor).filter((r) => r.total > 0);
+        const view = state.tlClosedView;
+        const mix = (b, s, t) =>
+          `<span class="font-semibold text-rose-600">${b}</span> · <span class="font-semibold text-[#0052CC]">${s}</span> · <span class="font-semibold text-slate-600">${t}</span>`;
+        const byIni = new Map();
+        closed
+          .slice()
+          .sort((a, b) => initiativeOrder(a.epic.initiative) - initiativeOrder(b.epic.initiative))
+          .forEach((r) => {
+            if (!byIni.has(r.epic.initiative)) byIni.set(r.epic.initiative, []);
+            byIni.get(r.epic.initiative).push(r);
+          });
+
+        let tableRows = '';
+        byIni.forEach((list, ini) => {
+          const B = list.reduce((s, r) => s + r.Bug, 0);
+          const S = list.reduce((s, r) => s + r.Story, 0);
+          const T = list.reduce((s, r) => s + r.Task, 0);
+          const iniDone = list.every((r) => !isOpen(r.epic));
+          const lateCount = list.filter((r) => isLate(r.epic)).length;
+          tableRows += `
+            <tr class="bg-blue-50/60">
+              <td class="px-5 py-3" colspan="2">
+                <div class="font-bold text-slate-900 text-sm">Initiative: ${ini}</div>
+                <div class="text-[11px] text-slate-500">${list.length} Epic${list.length > 1 ? 's' : ''} with our work</div>
+              </td>
+              <td class="px-4 py-3">${avatarStackHtml(members.slice(0, 4), members)}</td>
+              <td class="px-4 py-3 font-bold tabular-nums text-slate-900">${B + S + T}</td>
+              <td class="px-4 py-3 text-xs tabular-nums">${mix(B, S, T)}</td>
+              <td class="px-5 py-3">${iniDone ? statusBadgeHtml('Done') : lateCount ? statusBadgeHtml('Late', `${lateCount} Late`) : statusBadgeHtml('On Track')}</td>
+            </tr>
+          `;
+          if (view === 'initiative') return;
+          list.forEach((r) => {
+            const expanded = view === 'items' || state.tlExpandedEpics.includes(r.epic.key);
+            const who = r.own ? members.slice(0, 3) : [members[hashStr(r.epic.key) % Math.max(1, members.length)]].filter(Boolean);
+            const label = r.epic.delayedDays > 0 ? `${r.epic.status === 'Delayed' ? 'Delayed' : 'Behind'} +${r.epic.delayedDays}d` : null;
+            tableRows += `
+              <tr class="hover:bg-slate-50/80 cursor-pointer" onclick="toggleClosedEpic('${r.epic.key}')">
+                <td class="pl-8 pr-4 py-3">
+                  <div class="flex items-center gap-2"><span class="text-slate-400 text-xs">${expanded ? '▾' : '▸'}</span><span class="jira-link text-xs">${r.epic.key}</span><span class="font-semibold text-slate-900 text-sm">${r.epic.title}</span></div>
+                </td>
+                <td class="px-4 py-3">${r.own ? '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-blue-50 text-[#0052CC] border-blue-200/80">Our Epic</span>' : '<span class="text-xs text-slate-500">Shared</span>'}</td>
+                <td class="px-4 py-3">${avatarStackHtml(who, members)}</td>
+                <td class="px-4 py-3 font-bold tabular-nums text-slate-900">${r.total}</td>
+                <td class="px-4 py-3 text-xs tabular-nums">${mix(r.Bug, r.Story, r.Task)}</td>
+                <td class="px-5 py-3">${statusBadgeHtml(r.epic.status, label)}</td>
+              </tr>
+            `;
+            if (!expanded) return;
+            const items = closedItemsFor(team, r, members);
+            items.forEach((it) => {
+              tableRows += `
+                <tr class="bg-slate-50/70">
+                  <td class="pl-14 pr-4 py-2.5" colspan="2"><div class="flex items-center gap-2 text-xs"><span class="jira-link">${it.key}</span><span class="text-slate-800">${it.title}</span></div></td>
+                  <td class="px-4 py-2.5 whitespace-nowrap text-xs">${avatarHtml(it.assignee, members)}<span class="ml-3 font-semibold text-slate-800">${it.assignee}</span></td>
+                  <td class="px-4 py-2.5">${issueTypeBadgeHtml(it.type)}</td>
+                  <td class="px-4 py-2.5 text-[11px] text-slate-600 whitespace-nowrap">Closed ${it.closed} · Cycle ${it.cycle}d</td>
+                  <td class="px-5 py-2.5">${statusBadgeHtml('Done')}</td>
+                </tr>
+              `;
+            });
+            if (r.total > items.length) {
+              tableRows += `<tr class="bg-slate-50/70"><td colspan="6" class="pl-14 py-2 text-[11px] text-slate-500">+ ${r.total - items.length} more closed items in ${r.epic.key}</td></tr>`;
+            }
+          });
+        });
+
+        const viewBtn = (v, label) =>
+          `<button type="button" onclick="setClosedView('${v}')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+            view === v ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+          }">${label}</button>`;
+
+        root.innerHTML = `
+          <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            ${kpiCardHtml('Delivery Predictability', `${team.pred}%`, 'Target: ≥85%', team.pred >= 85 ? 'emerald' : 'amber', 'Did the team deliver what it planned? Share of planned items done on time.')}
+            ${kpiCardHtml('Total Resolved', totalResolved, resolvedBreakdown, 'blue', 'Total closed Jira items in the selected months and Issue Types.')}
+            ${kpiCardHtml(
+              'Avg. Cycle Time by Type',
+              `${team.cycle.toFixed(1)}d`,
+              `Target: ≤4.5d · ${cycleByType}`,
+              team.cycle <= 4.5 ? 'emerald' : 'amber',
+              'Average days from start (In Progress) to done (Done), for Bug, Story and Task.'
+            )}
+            ${kpiCardHtml('Flow Efficiency', `${flowEff}%`, 'Target: ≥65%', flowEff >= 65 ? 'emerald' : 'amber', 'Active work time compared with waiting time, from start to done.')}
+          </section>
+
+          ${stackedBarChartHtml({
+            title: 'Monthly Resolved Volume &amp; Predictability %',
+            tooltipText: 'One bar per month split into Story, Task and Bug, with the month total on top. The green line is Predictability; the dashed line is the 85% target.',
+            monthsData: monthlyRowsData,
+            series: chartSeries,
+            targetPct: 85,
+          })}
+
+          <section class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            ${sectionHeaderHtml(
+              `Closed Work by Initiative &amp; Epic — ${state.selectedMonths.length === ALL_MONTHS.length ? 'Jun–Nov 2026' : formatMonthsLabel()}`,
+              'Only work that was closed in the selected months. Open an Epic to see the closed Bugs, Stories and Tasks inside it.',
+              `<span class="tabular-nums">${totalResolved} closed</span><span>View:</span>
+               <span class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/70">${viewBtn('initiative', 'Initiative')}${viewBtn('epic', 'Epic')}${viewBtn('items', 'Bug · Story · Task')}</span>`
+            )}
+            <div class="px-5 py-2.5 border-b border-slate-100 flex flex-wrap items-center gap-4 text-xs">
+              <span class="font-bold text-slate-500">Team assignees:</span>
+              ${members.map((m) => `<span class="inline-flex items-center">${avatarHtml(m, members)}<span class="ml-3 font-semibold text-slate-800">${m}</span></span>`).join('')}
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/60">
+                    <th class="px-5 py-3">Initiative › Epic › Item</th>
+                    <th class="px-4 py-3">Owner</th>
+                    <th class="px-4 py-3">Assignee</th>
+                    <th class="px-4 py-3">Closed</th>
+                    <th class="px-4 py-3">Bug · Story · Task</th>
+                    <th class="px-5 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">${tableRows || '<tr><td colspan="6" class="px-5 py-8 text-center text-sm text-slate-500">No closed work in the selected months.</td></tr>'}</tbody>
+              </table>
+            </div>
+          </section>
+        `;
+      }
+    }
+
+    // =========================================================================
+    // 8. NAVIGATION, DRILL-DOWN & MAIN RENDER LOOP
+    // =========================================================================
+    function switchStakeholder(stakeholder) {
+      state.stakeholder = stakeholder;
+      state.openDropdown = null;
+      render();
+    }
+
+    function switchMode(mode) {
+      state.mode = mode;
+      state.openDropdown = null;
+      render();
+    }
+
+    function drillToVpGroup(groupName) {
+      state.stakeholder = 'vp_rnd';
+      state.vpGroups = [groupName];
+      syncVpTeamsToGroups();
+      state.vpStatuses = [...ALL_TEAM_STATUSES];
+      state.openDropdown = null;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function drillToTeam(teamId) {
+      state.stakeholder = 'team_leader';
+      resetTeamLeaderFilters(teamId);
+      state.openDropdown = null;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function updateHeaderUI() {
+      const titles = {
+        cpo: 'CPO — Roadmap',
+        vp_rnd: 'VP R&D — Execution Overview',
+        team_leader: 'Team Leader — Execution Overview',
+      };
+      const titleEl = document.getElementById('page-title');
+      if (titleEl) titleEl.textContent = titles[state.stakeholder] || titles.cpo;
+
+      ['cpo', 'vp_rnd', 'team_leader'].forEach((key) => {
+        const btn = document.getElementById(`tab-${key}`);
+        if (!btn) return;
+        btn.className =
+          state.stakeholder === key
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer bg-white text-slate-900 shadow-2xs'
+            : 'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900';
+      });
+
+      // The CPO has one screen (the Roadmap), so the Operational / Summary switch is hidden there.
+      const hideModes = state.stakeholder === 'cpo';
+      const modeSwitch = document.getElementById('mode-switch');
+      if (modeSwitch) modeSwitch.classList.toggle('hidden', hideModes);
+      const divider = document.getElementById('mode-divider');
+      if (divider) divider.classList.toggle('sm:block', !hideModes);
+
+      ['operational', 'summary'].forEach((mKey) => {
+        const btn = document.getElementById(`mode-${mKey}`);
+        if (!btn) return;
+        btn.className =
+          state.mode === mKey
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer bg-white text-slate-900 shadow-2xs flex items-center gap-1.5'
+            : 'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900 flex items-center gap-1.5';
+      });
+    }
+
+    function render() {
+      try {
+        updateHeaderUI();
+        const root = document.getElementById('dashboard-root');
+        const ctxBar = document.getElementById('context-bar');
+        if (!root || !ctxBar) return;
+        if (state.stakeholder === 'cpo') renderCpoView(root, ctxBar);
+        else if (state.stakeholder === 'vp_rnd') renderVpRndView(root, ctxBar);
+        else renderTeamLeaderView(root, ctxBar);
+      } catch (err) {
+        console.error('Dashboard render error:', err);
+      }
+    }
+
+    document.addEventListener('click', () => {
+      if (state.openDropdown !== null) {
+        state.openDropdown = null;
+        render();
+      }
+    });
+
+    window.onload = function () {
+      render();
+    };
+
+  </script>
+</body>
+</html>
